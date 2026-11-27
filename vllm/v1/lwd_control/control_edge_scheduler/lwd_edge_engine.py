@@ -69,6 +69,7 @@ from vllm.v1.lwd_control.lwd_comm.lwd_mm_identity import (
     compute_processor_fingerprint,
     mm_abi_header_value,
 )
+from vllm.v1.lwd_control.lwd_control_diag.lwd_azy_trace import lwd_azy_edge_notify
 from vllm.v1.request import Request
 
 # Native batch queue depth: dispatched (embed + unembed) batches not yet
@@ -273,6 +274,7 @@ class LwdEdgeEngineCore(LwdBaseEngineCore):
                 len(msg.req_ids),
                 msg.hidden_num_elements,
             )
+            lwd_azy_edge_notify(connection_id.dp_idx, msg.down_seqno)
             self.scheduler.unembed_notify_queue.append((connection_id, msg))
             self.input_queue.put_nowait((EngineCoreRequestType.WAKEUP, None))
             return True

@@ -67,6 +67,7 @@ from vllm.v1.lwd_control.lwd_comm.lwd_messages import (
     LwdRefillNotify,
 )
 from vllm.v1.lwd_control.lwd_control_diag import LwdControlDiag
+from vllm.v1.lwd_control.lwd_control_diag.lwd_azy_trace import lwd_azy_unembed_queue_len
 from vllm.v1.lwd_control.lwd_model.lwd_model_family import (
     LwdModelFamily,
     lwd_select_model_family,
@@ -443,8 +444,10 @@ class LwdEdgeScheduler(LwdBaseScheduler):
 
     def _lwd_schedule_unembed(self) -> SchedulerOutput:
         """Consume a c2e notify to produce an UNEMBED batch."""
-        if self.unembed_notify_queue:
-            dp_idx, notify = self.unembed_notify_queue.popleft()
+        queue = self.unembed_notify_queue
+        if queue:
+            lwd_azy_unembed_queue_len(len(queue) - 1)
+            dp_idx, notify = queue.popleft()
             return lwd_build_unembed_batch(dp_idx, notify)
         return SchedulerOutput.make_empty()
 

@@ -66,6 +66,10 @@ from vllm.v1.lwd_control.lwd_comm.lwd_messages import (
     lwd_decode_structured_outputs,
 )
 from vllm.v1.lwd_control.lwd_control_diag import LwdControlDiag
+from vllm.v1.lwd_control.lwd_control_diag.lwd_azy_trace import (
+    lwd_azy_cloud_c2e,
+    lwd_azy_cloud_engine_step,
+)
 from vllm.v1.request import Request
 
 # Sleep between retries of a full outbound queue: step metadata must not be
@@ -784,6 +788,7 @@ class LwdCloudEngineCoreMixin(LwdBaseEngineCore):
         engine_core_outputs, model_executed = super().step_with_batch_queue()
         self._lwd_publish_finished_usage(engine_core_outputs)
         self._lwd_retire_finished_outputs(engine_core_outputs)
+        lwd_azy_cloud_engine_step(self, engine_core_outputs)
         return engine_core_outputs, model_executed
 
     def step(self):
@@ -794,6 +799,7 @@ class LwdCloudEngineCoreMixin(LwdBaseEngineCore):
         engine_core_outputs, model_executed = super().step()
         self._lwd_publish_finished_usage(engine_core_outputs)
         self._lwd_retire_finished_outputs(engine_core_outputs)
+        lwd_azy_cloud_engine_step(self, engine_core_outputs)
         return engine_core_outputs, model_executed
 
     def _lwd_publish_finished_usage(self, engine_core_outputs: Any) -> None:
@@ -1017,6 +1023,7 @@ class LwdCloudEngineCoreMixin(LwdBaseEngineCore):
                 for index, request_id in enumerate(notify.req_ids):
                     if notify.finish_reasons and notify.finish_reasons[index] != -1:
                         finished_ids.append(request_id)
+            lwd_azy_cloud_c2e(len(self.scheduler.pending_c2e))
             self.scheduler.pending_c2e.clear()
             for request_id in finished_ids:
                 self._lwd_ledger.clear_retired(request_id)
