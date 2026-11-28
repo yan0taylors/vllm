@@ -1,10 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-"""Lightweight logger independent of the global VLLM_LOGGING_LEVEL.
+"""Lightweight loggers independent of the global VLLM_LOGGING_LEVEL.
 
 Provides `lwd_logger`, a drop-in replacement for `vllm.logger.logger` whose
-level is controlled by VLLM_LWD_LOG_LEVEL instead of VLLM_LOGGING_LEVEL.
-Every message is prefixed with "[lwd] ".
+level is controlled by VLLM_LWD_LOG_LEVEL instead of VLLM_LOGGING_LEVEL, and
+`lwd_azy_logger`, the same kind of logger for the [LWD][azy] performance
+trace, controlled by VLLM_LWD_PERF_TRACE. Every message is prefixed with
+"[lwd] ".
 """
 
 import logging
@@ -50,6 +52,28 @@ class _LwdPrefixFilter(logging.Filter):
         return True
 
 
+def _build_lwd_logger(name: str, level: int) -> logging.Logger:
+    """Create `name` once with one stream handler at `level`."""
+    target = logging.getLogger(name)
+    if target.handlers:
+        return target
+    target.setLevel(level)
+    target.propagate = False
+
+    stream = (
+        sys.stdout if envs.VLLM_LOGGING_STREAM == "ext://sys.stdout" else sys.stderr
+    )
+    handler = logging.StreamHandler(stream)
+    handler.setLevel(level)
+    handler.addFilter(_LwdPrefixFilter())
+    formatter_cls = ColoredFormatter if _use_color() else NewLineFormatter
+    handler.setFormatter(formatter_cls(fmt=_FORMAT, datefmt=_DATE_FORMAT))
+
+    target.addHandler(handler)
+
+    return target
+
+
 def init_lwd_logger(name: str) -> logging.Logger:
     """Return a logger named `name` controlled by VLLM_LWD_LOG_LEVEL.
 
@@ -60,29 +84,21 @@ def init_lwd_logger(name: str) -> logging.Logger:
     disable/debug/info/warning/error/critical (default: disable, which prints
     nothing).
     """
-    lwd_logger = logging.getLogger(name)
-    if lwd_logger.handlers:
-        return lwd_logger
-
     raw_level = envs.VLLM_LWD_LOG_LEVEL
     level = _LWD_LOG_LEVELS.get(raw_level, logging.CRITICAL + 1)
-    lwd_logger.setLevel(level)
-    lwd_logger.propagate = False
+    return _build_lwd_logger(name, level)
 
-    stream = (
-        sys.stdout
-        if envs.VLLM_LOGGING_STREAM == "ext://sys.stdout"
-        else sys.stderr
-    )
-    handler = logging.StreamHandler(stream)
-    handler.setLevel(level)
-    handler.addFilter(_LwdPrefixFilter())
-    formatter_cls = ColoredFormatter if _use_color() else NewLineFormatter
-    handler.setFormatter(formatter_cls(fmt=_FORMAT, datefmt=_DATE_FORMAT))
 
-    lwd_logger.addHandler(handler)
+def init_lwd_azy_logger(name: str) -> logging.Logger:
+    """Return a logger named `name` for the [LWD][azy] performance trace.
 
-    return lwd_logger
+    Its level follows VLLM_LWD_PERF_TRACE instead of VLLM_LWD_LOG_LEVEL: a
+    trace run keeps the regular LWD logging, and with it the per-step probes,
+    at their configured level.
+    """
+    level = logging.INFO if envs.VLLM_LWD_PERF_TRACE else logging.CRITICAL + 1
+    return _build_lwd_logger(name, level)
 
 
 lwd_logger = init_lwd_logger("vllm.lwd")
+lwd_azy_logger = init_lwd_azy_logger("vllm.lwd.azy")

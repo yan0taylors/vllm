@@ -67,6 +67,11 @@ from vllm.v1.lwd_control.lwd_comm.lwd_messages import (
     LwdRefillNotify,
 )
 from vllm.v1.lwd_control.lwd_control_diag import LwdControlDiag
+from vllm.v1.lwd_control.lwd_control_diag.lwd_azy_trace import (
+    lwd_azy_edge_deliver,
+    lwd_azy_edge_route,
+    lwd_azy_unembed_queue_len,
+)
 from vllm.v1.lwd_control.lwd_model.lwd_model_family import (
     LwdModelFamily,
     lwd_select_model_family,
@@ -295,6 +300,8 @@ class LwdEdgeScheduler(LwdBaseScheduler):
             )
         connection_id = best.connection_id
         self._lwd_route[request_id] = connection_id
+        # [azy] no-op unless VLLM_LWD_PERF_TRACE=1.
+        lwd_azy_edge_route(request_id, connection_id)
         lwd_logger.info(
             "[edge-route] req=%s edge=%d -> %s",
             request_id,
@@ -445,6 +452,8 @@ class LwdEdgeScheduler(LwdBaseScheduler):
         """Consume a c2e notify to produce an UNEMBED batch."""
         if self.unembed_notify_queue:
             dp_idx, notify = self.unembed_notify_queue.popleft()
+            # [azy] no-op unless VLLM_LWD_PERF_TRACE=1.
+            lwd_azy_unembed_queue_len(len(self.unembed_notify_queue))
             return lwd_build_unembed_batch(dp_idx, notify)
         return SchedulerOutput.make_empty()
 
@@ -590,6 +599,8 @@ class LwdEdgeScheduler(LwdBaseScheduler):
                 continue
             request = self.requests[request_id]
             client_index = getattr(request, "client_index", 0)
+            # [azy] no-op unless VLLM_LWD_PERF_TRACE=1.
+            lwd_azy_edge_deliver(request_id, len(sampled_token_ids), finished_now)
             if sampled_token_ids:
                 request.append_output_token_ids(sampled_token_ids)
                 if self.lwd_on_tokens is not None:

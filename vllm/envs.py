@@ -40,6 +40,7 @@ if TYPE_CHECKING:
     VLLM_CONFIGURE_LOGGING: bool = True
     VLLM_LOGGING_LEVEL: str = "INFO"
     VLLM_LWD_LOG_LEVEL: str = "DISABLE"
+    VLLM_LWD_PERF_TRACE: bool = False
     VLLM_LWD_CLOUD_API_KEY: str | None = None
     VLLM_LOGGING_PREFIX: str = ""
     VLLM_LOGGING_STREAM: str = "ext://sys.stdout"
@@ -837,6 +838,10 @@ environment_variables: dict[str, Callable[[], Any]] = {
     # Valid values: disable, debug, info, warning, error, critical.
     # Default: disable.
     "VLLM_LWD_LOG_LEVEL": lambda: os.getenv("VLLM_LWD_LOG_LEVEL", "DISABLE").upper(),
+    # "1" turns on the [LWD][azy] performance trace of the LWD decode step
+    # (debug branches). Read once per process at import.
+    # Default: "0".
+    "VLLM_LWD_PERF_TRACE": lambda: bool(int(os.getenv("VLLM_LWD_PERF_TRACE", "0"))),
     # Bearer token for the LWD cloud gateway. None (unset) means the edge
     # sends no Authorization header.
     "VLLM_LWD_CLOUD_API_KEY": lambda: os.getenv("VLLM_LWD_CLOUD_API_KEY"),
@@ -2301,6 +2306,7 @@ def compile_factors() -> dict[str, object]:
         "VLLM_DO_NOT_TRACK",
         "VLLM_LOGGING_LEVEL",
         "VLLM_LWD_LOG_LEVEL",
+        "VLLM_LWD_PERF_TRACE",
         "VLLM_LOGGING_PREFIX",
         "VLLM_LOGGING_STREAM",
         "VLLM_LOGGING_CONFIG_PATH",
