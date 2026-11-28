@@ -69,6 +69,12 @@ from vllm.v1.lwd_control.lwd_comm.lwd_mm_identity import (
     compute_processor_fingerprint,
     mm_abi_header_value,
 )
+from vllm.v1.lwd_control.lwd_control_diag.lwd_azy_trace import (
+    lwd_azy_edge_add_request,
+    lwd_azy_edge_notify,
+    lwd_azy_edge_step_begin,
+    lwd_azy_edge_step_end,
+)
 from vllm.v1.request import Request
 
 # Native batch queue depth: dispatched (embed + unembed) batches not yet
@@ -273,6 +279,8 @@ class LwdEdgeEngineCore(LwdBaseEngineCore):
                 len(msg.req_ids),
                 msg.hidden_num_elements,
             )
+            # [azy] no-op unless VLLM_LWD_PERF_TRACE=1.
+            lwd_azy_edge_notify(connection_id, msg.down_seqno)
             self.scheduler.unembed_notify_queue.append((connection_id, msg))
             self.input_queue.put_nowait((EngineCoreRequestType.WAKEUP, None))
             return True
@@ -326,6 +334,8 @@ class LwdEdgeEngineCore(LwdBaseEngineCore):
         if request.abort_immediately:
             self._lwd_add_request_after_probe(request)
             return
+        # [azy] no-op unless VLLM_LWD_PERF_TRACE=1.
+        lwd_azy_edge_add_request(self, request)
         control = getattr(self, "_lwd_prefix_control", None)
         if control is not None:
             control.add_request(request)
@@ -481,8 +491,12 @@ class LwdEdgeEngineCore(LwdBaseEngineCore):
     def step_with_batch_queue(
         self,
     ) -> tuple[dict[int, EngineCoreOutputs] | None, bool]:
+        # [azy] no-op unless VLLM_LWD_PERF_TRACE=1.
+        lwd_azy_edge_step_begin(self)
         self._lwd_drain_probe_completions()
-        return super().step_with_batch_queue()
+        outputs, model_executed = super().step_with_batch_queue()
+        lwd_azy_edge_step_end(self, model_executed)
+        return outputs, model_executed
 
     def abort_requests(self, request_ids: list[str]) -> None:
         """Notify each request's original cloud DP, then finish natively."""
