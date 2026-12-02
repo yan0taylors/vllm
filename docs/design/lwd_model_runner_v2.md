@@ -163,7 +163,7 @@ scheduler 仍以实际提交的 `new_token_ids` 校正 accepted 数，不把设�
 
 ### 7.2 Worker 与 executor
 
-只有 TP-local rank 0 构造 wire payload；executor 的输出 rank 仍由原生多进程执行器决定，不能用 `is_first_rank` 代替 TP-local endpoint。
+每个 TP rank 都构造本拍全部连接的 wire payload：DOWN 端点按 edge id 轮转到本 DP 的某个 rank 上，不一定在 TP leader，只由 leader 构造会让非 leader 端点静默丢帧；worker 只发送属于本 rank 端点的连接。executor 的输出 rank 仍由原生多进程执行器决定，不能用 `is_first_rank` 代替 TP-local endpoint。
 
 worker 对每个 payload：
 

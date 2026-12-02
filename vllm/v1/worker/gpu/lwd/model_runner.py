@@ -205,9 +205,10 @@ class LwdCloudModelRunnerMixin(GPUModelRunner):
         input_batch: InputBatch,
         grammar_output: GrammarOutput | None,
     ) -> tuple[SamplerOutput, torch.Tensor, torch.Tensor]:
-        wire_endpoint = get_tp_group().rank_in_group == 0
-        if not wire_endpoint:
-            return super().sample(hidden_states, input_batch, grammar_output)
+        # Every TP rank collects the step's payloads: DOWN channel endpoints
+        # rotate across the DP's ranks, so the sending rank is not always the
+        # TP leader. The worker keeps only the connections this rank owns;
+        # the leader's copy still feeds the C2E carriers through the executor.
         sample_hidden_states = hidden_states[input_batch.logits_indices]
         valid_rows = input_batch.idx_mapping_np >= 0
         num_draft = input_batch.num_draft_tokens_per_req
