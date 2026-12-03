@@ -7,11 +7,16 @@ output options) must stay on the native path so hosts without the optional
 mixed_tokenizer package can start a native service with --reasoning-parser.
 """
 
+import json
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
 
+from vllm.config.lwd.tokenizer_obfuscation import (
+    apply_obfuscation_additional_config,
+)
 from vllm.tokenizers.lwd_tokenizer_obfuscation import (
     needs_obfuscation_hook,
     run_obfuscation_hook,
@@ -88,3 +93,120 @@ def test_marker_routes_into_bridge_package() -> None:
     with patch(BRIDGE_IMPORT) as import_module:
         run_obfuscation_hook("configure_server_args", args)
     import_module.assert_called_once_with("mixed_tokenizer.scheme31_startup")
+
+
+def _config_args(**overrides) -> SimpleNamespace:
+    values = {
+        "additional_config": None,
+        "enable_tokenizer_obfuscation": None,
+        "tokenizer_obfuscation_artifacts": None,
+        "tokenizer_obfuscation_rebuild": None,
+        "tokenizer_mode": "auto",
+    }
+    values.update(overrides)
+    return SimpleNamespace(**values)
+
+
+def _mixed_model(tmp_path: Path, manifests: int = 1) -> tuple[Path, list[Path]]:
+    model = tmp_path / "model"
+    model.mkdir()
+    (model / "deployment.json").write_text(
+        json.dumps({"format": "mixed-vllm-deployment-v1"})
+    )
+    paths = []
+    for index in range(manifests):
+        path = model / f"startup-{index}.json"
+        path.write_text(
+            json.dumps(
+                {"effective_config": {"software": {"dependencies": {"vllm": "0.30.0"}}}}
+            )
+        )
+        paths.append(path.resolve())
+    return model, paths
+
+
+def test_native_model_directory_stays_native(tmp_path: Path) -> None:
+    model = tmp_path / "native"
+    model.mkdir()
+    (model / "tokenizer_config.json").write_text(
+        json.dumps({"tokenizer_class": "Qwen2Tokenizer"})
+    )
+    args = _config_args(model=str(model))
+    apply_obfuscation_additional_config(args)
+    assert args.enable_tokenizer_obfuscation is None
+    assert args.tokenizer_obfuscation_artifacts is None
+
+
+def test_exported_model_directory_enables_obfuscation(tmp_path: Path) -> None:
+    model, manifests = _mixed_model(tmp_path)
+    args = _config_args(model=str(model))
+    apply_obfuscation_additional_config(args)
+    assert args.enable_tokenizer_obfuscation is True
+    assert args.tokenizer_obfuscation_rebuild == "auto"
+    assert args.tokenizer_obfuscation_artifacts == str(manifests[0])
+
+
+def test_multiple_startup_manifests_are_deferred_to_identity_selection(
+    tmp_path: Path,
+) -> None:
+    model, manifests = _mixed_model(tmp_path, manifests=2)
+    args = _config_args(model=str(model))
+    apply_obfuscation_additional_config(args)
+    assert args.enable_tokenizer_obfuscation is True
+    assert args._tokenizer_obfuscation_candidates == [str(item) for item in manifests]
+
+
+def test_missing_startup_manifest_names_the_builder_command(tmp_path: Path) -> None:
+    model, _ = _mixed_model(tmp_path, manifests=0)
+    args = _config_args(model=str(model))
+    with pytest.raises(ValueError, match="scheme31_prepare_startup"):
+        apply_obfuscation_additional_config(args)
+
+
+def test_explicit_disable_wins_over_directory_markers(tmp_path: Path) -> None:
+    model, _ = _mixed_model(tmp_path)
+    args = _config_args(
+        model=str(model),
+        additional_config={"tokenizer_obfuscation": {"enabled": False}},
+    )
+    apply_obfuscation_additional_config(args)
+    assert args.enable_tokenizer_obfuscation is False
+    assert args.tokenizer_obfuscation_artifacts is None
+
+
+def test_remote_model_id_is_not_probed() -> None:
+    args = _config_args(model="Qwen/Qwen3.6-27B")
+    apply_obfuscation_additional_config(args)
+    assert args.enable_tokenizer_obfuscation is None
+
+
+def test_trusted_preparation_skips_detection(tmp_path: Path) -> None:
+    model, _ = _mixed_model(tmp_path)
+    args = _config_args(model=str(model), _tokenizer_obfuscation_preparing=True)
+    apply_obfuscation_additional_config(args)
+    assert args.enable_tokenizer_obfuscation is None
+
+
+def test_rebuild_policy_is_parsed_and_validated() -> None:
+    args = _config_args(
+        additional_config={
+            "tokenizer_obfuscation": {
+                "artifacts": "/models/startup-a.json",
+                "rebuild": "never",
+            }
+        }
+    )
+    apply_obfuscation_additional_config(args)
+    assert args.enable_tokenizer_obfuscation is True
+    assert args.tokenizer_obfuscation_rebuild == "never"
+
+    invalid = _config_args(
+        additional_config={
+            "tokenizer_obfuscation": {
+                "artifacts": "/models/startup-a.json",
+                "rebuild": "sometimes",
+            }
+        }
+    )
+    with pytest.raises(ValueError, match="rebuild"):
+        apply_obfuscation_additional_config(invalid)

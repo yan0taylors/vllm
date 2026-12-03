@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mixed-tokenizer-demo"
+version = "0.1.0"
+description = "Byte-permuted tokenizer primitives for the centralized scheme-3 demo"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+mixed-tokenizer = "mixed_tokenizer.cli:main"
+
+[project.entry-points."vllm.general_plugins"]
+mixed_bytes = "mixed_tokenizer.vllm_plugin:register"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+mixed_tokenizer = ["data/*.json.gz", "data/LICENSE-UNICODE"]

@@ -453,6 +453,7 @@ class EngineArgs:
     # by apply_obfuscation_additional_config; not exposed as CLI flags.
     enable_tokenizer_obfuscation: bool | None = None
     tokenizer_obfuscation_artifacts: str | None = None
+    tokenizer_obfuscation_rebuild: str | None = None
     trust_remote_code: bool = ModelConfig.trust_remote_code
     allowed_local_media_path: str = ModelConfig.allowed_local_media_path
     allowed_media_domains: list[str] | None = ModelConfig.allowed_media_domains

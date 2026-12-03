@@ -1,0 +1,3893 @@
+[
+  {
+    "id": "json_scalar_01",
+    "category": "json_scalar",
+    "title": "工具运行摘要",
+    "scenario": "Coding Agent返回单句执行摘要",
+    "request": {
+      "json": {
+        "type": "string"
+      }
+    },
+    "valid_outputs": [
+      "\"build ok\"",
+      "\"修复完成\""
+    ],
+    "invalid_outputs": [
+      "7"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_scalar_02",
+    "category": "json_scalar",
+    "title": "测试失败数量",
+    "scenario": "测试Agent返回失败用例数",
+    "request": {
+      "json": {
+        "type": "integer"
+      }
+    },
+    "valid_outputs": [
+      "0",
+      "3"
+    ],
+    "invalid_outputs": [
+      "\"3\"",
+      "1.5"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_scalar_03",
+    "category": "json_scalar",
+    "title": "检索置信度",
+    "scenario": "检索Agent返回浮点评分",
+    "request": {
+      "json": {
+        "type": "number"
+      }
+    },
+    "valid_outputs": [
+      "0.75",
+      "0.125"
+    ],
+    "invalid_outputs": [
+      "\"0.75\"",
+      "true"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_scalar_04",
+    "category": "json_scalar",
+    "title": "是否允许执行",
+    "scenario": "审查Agent返回允许或拒绝信号",
+    "request": {
+      "json": {
+        "type": "boolean"
+      }
+    },
+    "valid_outputs": [
+      "true",
+      "false"
+    ],
+    "invalid_outputs": [
+      "\"true\"",
+      "0"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_scalar_05",
+    "category": "json_scalar",
+    "title": "无补丁结果",
+    "scenario": "补丁Agent明确返回无结果",
+    "request": {
+      "json": {
+        "type": "null"
+      }
+    },
+    "valid_outputs": [
+      "null"
+    ],
+    "invalid_outputs": [
+      "\"null\"",
+      "{}"
+    ],
+    "notes": "null类型只有一个JSON值，因此仅列一个不同正例。"
+  },
+  {
+    "id": "json_properties_required_01",
+    "category": "json_properties_required",
+    "title": "工具动作及路径",
+    "scenario": "工具调用必须指定动作和仓库路径",
+    "request": {
+      "json": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "enum": [
+              "read",
+              "write"
+            ]
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "path"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "valid_outputs": [
+      "{\"action\": \"read\", \"path\": \"a.py\"}",
+      "{\"action\": \"write\", \"path\": \"b.py\"}"
+    ],
+    "invalid_outputs": [
+      "{\"action\": \"read\"}",
+      "{\"action\": \"read\", \"path\": \"a.py\", \"extra\": 1}"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_properties_required_02",
+    "category": "json_properties_required",
+    "title": "可选执行说明",
+    "scenario": "命令Agent必须给命令，可选给说明",
+    "request": {
+      "json": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "command"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "valid_outputs": [
+      "{\"command\": \"pytest\"}",
+      "{\"command\": \"pytest\", \"reason\": \"回归测试\"}"
+    ],
+    "invalid_outputs": [
+      "{\"reason\": \"test\"}"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_properties_required_03",
+    "category": "json_properties_required",
+    "title": "嵌套定位结果",
+    "scenario": "修复Agent返回文件及行号位置",
+    "request": {
+      "json": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "location": {
+            "type": "object",
+            "properties": {
+              "line": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "line"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "file",
+          "location"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "valid_outputs": [
+      "{\"file\": \"a.py\", \"location\": {\"line\": 1}}",
+      "{\"file\": \"b.py\", \"location\": {\"line\": 8}}"
+    ],
+    "invalid_outputs": [
+      "{\"file\": \"a.py\", \"location\": {}}"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_properties_required_04",
+    "category": "json_properties_required",
+    "title": "审查结论与状态",
+    "scenario": "审查Agent必须提供状态，说明为可选",
+    "request": {
+      "json": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "enum": [
+              "pass",
+              "fail"
+            ]
+          },
+          "summary": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "valid_outputs": [
+      "{\"status\": \"pass\"}",
+      "{\"status\": \"fail\", \"summary\": \"缺少测试\"}"
+    ],
+    "invalid_outputs": [
+      "{\"summary\": \"ok\"}",
+      "{\"status\": \"unknown\"}"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_properties_required_05",
+    "category": "json_properties_required",
+    "title": "中文字段任务单",
+    "scenario": "中文Agent使用固定中文字段",
+    "request": {
+      "json": {
+        "type": "object",
+        "properties": {
+          "任务": {
+            "type": "string"
+          },
+          "完成": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "任务",
+          "完成"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "valid_outputs": [
+      "{\"任务\": \"修复\", \"完成\": true}",
+      "{\"任务\": \"测试\", \"完成\": false}"
+    ],
+    "invalid_outputs": [
+      "{\"任务\": \"修复\"}",
+      "{\"任务\": \"修复\", \"完成\": \"是\"}"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_additional_properties_01",
+    "category": "json_additional_properties",
+    "title": "开放工具元数据",
+    "scenario": "工具返回固定工具名与扩展元数据",
+    "request": {
+      "json": {
+        "type": "object",
+        "properties": {
+          "tool": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool"
+        ],
+        "additionalProperties": true
+      }
+    },
+    "valid_outputs": [
+      "{\"tool\": \"test\", \"code\": 0}",
+      "{\"tool\": \"lint\", \"cache\": true}"
+    ],
+    "invalid_outputs": [
+      "{}"
+    ],
+    "notes": "扩展键值允许任意JSON；额外性质的递归支持由原生编译结果决定。"
+  },
+  {
+    "id": "json_additional_properties_02",
+    "category": "json_additional_properties",
+    "title": "文件错误计数表",
+    "scenario": "诊断Agent按文件记录错误数量",
+    "request": {
+      "json": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "integer"
+        }
+      }
+    },
+    "valid_outputs": [
+      "{\"a.py\": 2}",
+      "{\"a.py\": 0, \"b.py\": 1}"
+    ],
+    "invalid_outputs": [
+      "{\"a.py\": \"two\"}"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_additional_properties_03",
+    "category": "json_additional_properties",
+    "title": "环境变量表",
+    "scenario": "执行Agent输出字符串环境变量映射",
+    "request": {
+      "json": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "string"
+        }
+      }
+    },
+    "valid_outputs": [
+      "{\"MODE\": \"test\"}",
+      "{\"PATH\": \"bin\", \"LANG\": \"zh\"}"
+    ],
+    "invalid_outputs": [
+      "{\"MODE\": 1}"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_additional_properties_04",
+    "category": "json_additional_properties",
+    "title": "封闭工具参数",
+    "scenario": "写文件工具拒绝未声明参数",
+    "request": {
+      "json": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "valid_outputs": [
+      "{\"path\": \"a.py\"}",
+      "{\"path\": \"b.py\"}"
+    ],
+    "invalid_outputs": [
+      "{\"path\": \"a.py\", \"mode\": \"exec\"}"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_additional_properties_05",
+    "category": "json_additional_properties",
+    "title": "模块检查状态表",
+    "scenario": "Agent按模块返回结构化检查状态",
+    "request": {
+      "json": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "object",
+          "properties": {
+            "ok": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "ok"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "valid_outputs": [
+      "{\"api\": {\"ok\": true}}",
+      "{\"api\": {\"ok\": false}, \"ui\": {\"ok\": true}}"
+    ],
+    "invalid_outputs": [
+      "{\"api\": {\"ok\": \"yes\"}}",
+      "{\"api\": {\"ok\": true, \"detail\": 1}}"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_items_counts_01",
+    "category": "json_items_counts",
+    "title": "待执行工具序列",
+    "scenario": "计划Agent输出1至3个工具名",
+    "request": {
+      "json": {
+        "type": "array",
+        "items": {
+          "enum": [
+            "read",
+            "test",
+            "lint"
+          ]
+        },
+        "minItems": 1,
+        "maxItems": 3
+      }
+    },
+    "valid_outputs": [
+      "[\"read\"]",
+      "[\"read\", \"test\", \"lint\"]"
+    ],
+    "invalid_outputs": [
+      "[]",
+      "[\"read\", \"read\", \"read\", \"read\"]",
+      "[\"exec\"]"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_items_counts_02",
+    "category": "json_items_counts",
+    "title": "行号候选列表",
+    "scenario": "定位Agent最多返回2个整数行号",
+    "request": {
+      "json": {
+        "type": "array",
+        "items": {
+          "type": "integer"
+        },
+        "minItems": 0,
+        "maxItems": 2
+      }
+    },
+    "valid_outputs": [
+      "[]",
+      "[3, 8]"
+    ],
+    "invalid_outputs": [
+      "[1, 2, 3]",
+      "[\"3\"]"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_items_counts_03",
+    "category": "json_items_counts",
+    "title": "文件补丁清单",
+    "scenario": "修改Agent返回1至2个文件对象",
+    "request": {
+      "json": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "additionalProperties": false
+        },
+        "minItems": 1,
+        "maxItems": 2
+      }
+    },
+    "valid_outputs": [
+      "[{\"path\": \"a.py\"}]",
+      "[{\"path\": \"a.py\"}, {\"path\": \"b.py\"}]"
+    ],
+    "invalid_outputs": [
+      "[]",
+      "[{}]"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_items_counts_04",
+    "category": "json_items_counts",
+    "title": "双检查位",
+    "scenario": "验证Agent必须返回两个布尔检查结果",
+    "request": {
+      "json": {
+        "type": "array",
+        "items": {
+          "type": "boolean"
+        },
+        "minItems": 2,
+        "maxItems": 2
+      }
+    },
+    "valid_outputs": [
+      "[true, false]",
+      "[true, true]"
+    ],
+    "invalid_outputs": [
+      "[true]",
+      "[true, false, true]"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_items_counts_05",
+    "category": "json_items_counts",
+    "title": "最多两条建议",
+    "scenario": "审查Agent允许不提出建议",
+    "request": {
+      "json": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "minItems": 0,
+        "maxItems": 2
+      }
+    },
+    "valid_outputs": [
+      "[]",
+      "[\"补充测试\", \"更新文档\"]"
+    ],
+    "invalid_outputs": [
+      "[\"a\", \"b\", \"c\"]",
+      "[1]"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_prefix_items_01",
+    "category": "json_prefix_items",
+    "title": "路径与行号二元组",
+    "scenario": "定位工具使用固定位置参数",
+    "request": {
+      "json": {
+        "type": "array",
+        "prefixItems": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "integer"
+          }
+        ],
+        "items": false,
+        "minItems": 2
+      }
+    },
+    "valid_outputs": [
+      "[\"a.py\", 3]",
+      "[\"b.py\", 8]"
+    ],
+    "invalid_outputs": [
+      "[\"a.py\"]",
+      "[3, \"a.py\"]",
+      "[\"a.py\", 3, 4]"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_prefix_items_02",
+    "category": "json_prefix_items",
+    "title": "命令与超时二元组",
+    "scenario": "执行工具使用命令和秒数",
+    "request": {
+      "json": {
+        "type": "array",
+        "prefixItems": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "integer"
+          }
+        ],
+        "items": false,
+        "minItems": 2
+      }
+    },
+    "valid_outputs": [
+      "[\"pytest\", 30]",
+      "[\"ruff\", 10]"
+    ],
+    "invalid_outputs": [
+      "[\"pytest\", \"30\"]",
+      "[\"pytest\", 30, false]"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_prefix_items_03",
+    "category": "json_prefix_items",
+    "title": "固定头加参数尾",
+    "scenario": "命令记录首项工具名，其后为字符串参数",
+    "request": {
+      "json": {
+        "type": "array",
+        "prefixItems": [
+          {
+            "const": "run"
+          }
+        ],
+        "items": {
+          "type": "string"
+        },
+        "minItems": 2,
+        "maxItems": 3
+      }
+    },
+    "valid_outputs": [
+      "[\"run\", \"pytest\"]",
+      "[\"run\", \"pytest\", \"-q\"]"
+    ],
+    "invalid_outputs": [
+      "[\"stop\", \"pytest\"]",
+      "[\"run\", 1]"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_prefix_items_04",
+    "category": "json_prefix_items",
+    "title": "状态与可空错误",
+    "scenario": "执行Agent返回状态及可空错误信息",
+    "request": {
+      "json": {
+        "type": "array",
+        "prefixItems": [
+          {
+            "type": "boolean"
+          },
+          {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        ],
+        "items": false,
+        "minItems": 2
+      }
+    },
+    "valid_outputs": [
+      "[true, null]",
+      "[false, \"failed\"]"
+    ],
+    "invalid_outputs": [
+      "[true, 0]",
+      "[true]"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_prefix_items_05",
+    "category": "json_prefix_items",
+    "title": "路径坐标与替换文本",
+    "scenario": "编辑工具的三段位置参数",
+    "request": {
+      "json": {
+        "type": "array",
+        "prefixItems": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "integer"
+          },
+          {
+            "type": "string"
+          }
+        ],
+        "items": false,
+        "minItems": 3
+      }
+    },
+    "valid_outputs": [
+      "[\"a.py\", 1, \"pass\"]",
+      "[\"b.py\", 2, \"return\"]"
+    ],
+    "invalid_outputs": [
+      "[\"a.py\", 1]",
+      "[\"a.py\", \"1\", \"pass\"]"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_string_length_01",
+    "category": "json_string_length",
+    "title": "短动作名",
+    "scenario": "路由Agent选择1至8字符动作名",
+    "request": {
+      "json": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 8
+      }
+    },
+    "valid_outputs": [
+      "\"read\"",
+      "\"validate\""
+    ],
+    "invalid_outputs": [
+      "\"\"",
+      "\"operationlong\""
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_string_length_02",
+    "category": "json_string_length",
+    "title": "中文简要说明",
+    "scenario": "审查Agent输出2至4个字符说明",
+    "request": {
+      "json": {
+        "type": "string",
+        "minLength": 2,
+        "maxLength": 4
+      }
+    },
+    "valid_outputs": [
+      "\"修复\"",
+      "\"补充测试\""
+    ],
+    "invalid_outputs": [
+      "\"好\"",
+      "\"需要补充测试\""
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_string_length_03",
+    "category": "json_string_length",
+    "title": "可空备注",
+    "scenario": "工具备注最多4个字符",
+    "request": {
+      "json": {
+        "type": "string",
+        "minLength": 0,
+        "maxLength": 4
+      }
+    },
+    "valid_outputs": [
+      "\"\"",
+      "\"done\""
+    ],
+    "invalid_outputs": [
+      "\"longer\""
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_string_length_04",
+    "category": "json_string_length",
+    "title": "四字符任务码",
+    "scenario": "调度Agent返回固定宽度任务码",
+    "request": {
+      "json": {
+        "type": "string",
+        "minLength": 4,
+        "maxLength": 4
+      }
+    },
+    "valid_outputs": [
+      "\"AB12\"",
+      "\"ZX90\""
+    ],
+    "invalid_outputs": [
+      "\"A12\"",
+      "\"ABCDE\""
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_string_length_05",
+    "category": "json_string_length",
+    "title": "嵌套短摘要",
+    "scenario": "代码Agent返回受长度限制的摘要字段",
+    "request": {
+      "json": {
+        "type": "object",
+        "properties": {
+          "summary": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 6
+          }
+        },
+        "required": [
+          "summary"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "valid_outputs": [
+      "{\"summary\": \"fixed\"}",
+      "{\"summary\": \"测试通过\"}"
+    ],
+    "invalid_outputs": [
+      "{\"summary\": \"x\"}",
+      "{\"summary\": \"too long\"}"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_pattern_01",
+    "category": "json_pattern",
+    "title": "Python文件名",
+    "scenario": "定位Agent只输出Python模块文件名",
+    "request": {
+      "json": {
+        "type": "string",
+        "pattern": "^[a-z_]+\\.py$"
+      }
+    },
+    "valid_outputs": [
+      "\"main.py\"",
+      "\"test_api.py\""
+    ],
+    "invalid_outputs": [
+      "\"main.js\"",
+      "\"A.py\""
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_pattern_02",
+    "category": "json_pattern",
+    "title": "短提交标识",
+    "scenario": "代码Agent返回7位十六进制提交标识",
+    "request": {
+      "json": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{7}$"
+      }
+    },
+    "valid_outputs": [
+      "\"a1b2c3d\"",
+      "\"0123456\""
+    ],
+    "invalid_outputs": [
+      "\"a1b2c3\"",
+      "\"g123456\""
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_pattern_03",
+    "category": "json_pattern",
+    "title": "任务工单号",
+    "scenario": "规划Agent输出固定格式任务编号",
+    "request": {
+      "json": {
+        "type": "string",
+        "pattern": "^TASK-[0-9]{3}$"
+      }
+    },
+    "valid_outputs": [
+      "\"TASK-001\"",
+      "\"TASK-120\""
+    ],
+    "invalid_outputs": [
+      "\"TASK-12\"",
+      "\"task-001\""
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_pattern_04",
+    "category": "json_pattern",
+    "title": "测试结果路径",
+    "scenario": "测试Agent返回tests下的Python文件",
+    "request": {
+      "json": {
+        "type": "string",
+        "pattern": "^tests/[a-z_]+\\.py$"
+      }
+    },
+    "valid_outputs": [
+      "\"tests/test_api.py\"",
+      "\"tests/unit.py\""
+    ],
+    "invalid_outputs": [
+      "\"src/test_api.py\"",
+      "\"tests/a.js\""
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_pattern_05",
+    "category": "json_pattern",
+    "title": "中文动作标签",
+    "scenario": "中文修复Agent输出限定动作组合",
+    "request": {
+      "json": {
+        "type": "string",
+        "pattern": "^(新增|修复)(测试|文档)$"
+      }
+    },
+    "valid_outputs": [
+      "\"新增测试\"",
+      "\"修复文档\""
+    ],
+    "invalid_outputs": [
+      "\"删除测试\"",
+      "\"修复代码\""
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_format_common_01",
+    "category": "json_format_common",
+    "title": "发布日期",
+    "scenario": "发布Agent返回日历日期",
+    "request": {
+      "json": {
+        "type": "string",
+        "format": "date"
+      }
+    },
+    "valid_outputs": [
+      "\"2026-11-16\"",
+      "\"2027-01-02\""
+    ],
+    "invalid_outputs": [
+      "\"2026-13-01\"",
+      "\"today\""
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_format_common_02",
+    "category": "json_format_common",
+    "title": "作业开始时间",
+    "scenario": "调度Agent返回带时区时间",
+    "request": {
+      "json": {
+        "type": "string",
+        "format": "time"
+      }
+    },
+    "valid_outputs": [
+      "\"08:30:00Z\"",
+      "\"23:59:59+08:00\""
+    ],
+    "invalid_outputs": [
+      "\"25:00:00Z\"",
+      "\"08:30\""
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_format_common_03",
+    "category": "json_format_common",
+    "title": "审计时间戳",
+    "scenario": "审计Agent返回ISO时间戳",
+    "request": {
+      "json": {
+        "type": "string",
+        "format": "date-time"
+      }
+    },
+    "valid_outputs": [
+      "\"2026-11-16T08:30:00Z\"",
+      "\"2026-11-17T09:00:00+08:00\""
+    ],
+    "invalid_outputs": [
+      "\"2026-11-16 08:30:00\"",
+      "\"invalid\""
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_format_common_04",
+    "category": "json_format_common",
+    "title": "维护者邮件",
+    "scenario": "仓库Agent返回维护者邮箱",
+    "request": {
+      "json": {
+        "type": "string",
+        "format": "email"
+      }
+    },
+    "valid_outputs": [
+      "\"dev@example.com\"",
+      "\"build.bot@ci.example\""
+    ],
+    "invalid_outputs": [
+      "\"missing-at\"",
+      "\"dev@\""
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_format_common_05",
+    "category": "json_format_common",
+    "title": "任务ID与制品地址",
+    "scenario": "构建Agent返回UUID和制品URI",
+    "request": {
+      "json": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "uri": {
+            "type": "string",
+            "format": "uri"
+          }
+        },
+        "required": [
+          "id",
+          "uri"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "valid_outputs": [
+      "{\"id\": \"123e4567-e89b-12d3-a456-426614174000\", \"uri\": \"https://ci.example/a\"}",
+      "{\"id\": \"00000000-0000-0000-0000-000000000001\", \"uri\": \"https://ci.example/b\"}"
+    ],
+    "invalid_outputs": [
+      "{\"id\": \"bad\", \"uri\": \"https://ci.example/a\"}",
+      "{\"id\": \"123e4567-e89b-12d3-a456-426614174000\", \"uri\": \"relative/path\"}"
+    ],
+    "notes": "同一例覆盖uuid与uri两个format。"
+  },
+  {
+    "id": "json_format_network_01",
+    "category": "json_format_network",
+    "title": "任务时长",
+    "scenario": "调度Agent返回ISO持续时长",
+    "request": {
+      "json": {
+        "type": "string",
+        "format": "duration"
+      }
+    },
+    "valid_outputs": [
+      "\"PT30S\"",
+      "\"PT2M\""
+    ],
+    "invalid_outputs": [
+      "\"30s\"",
+      "\"P\""
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_format_network_02",
+    "category": "json_format_network",
+    "title": "部署主机名",
+    "scenario": "运维Agent选择目标主机名",
+    "request": {
+      "json": {
+        "type": "string",
+        "format": "hostname"
+      }
+    },
+    "valid_outputs": [
+      "\"worker-1.example\"",
+      "\"build.local\""
+    ],
+    "invalid_outputs": [
+      "\"bad_host\"",
+      "\"-worker\""
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_format_network_03",
+    "category": "json_format_network",
+    "title": "IPv4探测地址",
+    "scenario": "网络Agent返回IPv4地址",
+    "request": {
+      "json": {
+        "type": "string",
+        "format": "ipv4"
+      }
+    },
+    "valid_outputs": [
+      "\"192.0.2.1\"",
+      "\"203.0.113.7\""
+    ],
+    "invalid_outputs": [
+      "\"256.1.1.1\"",
+      "\"1.2.3\""
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_format_network_04",
+    "category": "json_format_network",
+    "title": "IPv6探测地址",
+    "scenario": "网络Agent返回IPv6地址",
+    "request": {
+      "json": {
+        "type": "string",
+        "format": "ipv6"
+      }
+    },
+    "valid_outputs": [
+      "\"2001:db8::1\"",
+      "\"::1\""
+    ],
+    "invalid_outputs": [
+      "\"gggg::1\"",
+      "\"12345::1\""
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_format_network_05",
+    "category": "json_format_network",
+    "title": "部署目标解析结果",
+    "scenario": "部署Agent返回主机名与IPv4",
+    "request": {
+      "json": {
+        "type": "object",
+        "properties": {
+          "host": {
+            "type": "string",
+            "format": "hostname"
+          },
+          "ip": {
+            "type": "string",
+            "format": "ipv4"
+          }
+        },
+        "required": [
+          "host",
+          "ip"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "valid_outputs": [
+      "{\"host\": \"api.example\", \"ip\": \"192.0.2.4\"}",
+      "{\"host\": \"db.example\", \"ip\": \"198.51.100.9\"}"
+    ],
+    "invalid_outputs": [
+      "{\"host\": \"bad_host\", \"ip\": \"192.0.2.4\"}",
+      "{\"host\": \"api.example\", \"ip\": \"300.0.0.1\"}"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_format_pointer_01",
+    "category": "json_format_pointer",
+    "title": "相对制品引用",
+    "scenario": "仓库Agent返回相对URI引用",
+    "request": {
+      "json": {
+        "type": "string",
+        "format": "uri-reference"
+      }
+    },
+    "valid_outputs": [
+      "\"artifacts/result.json\"",
+      "\"../logs/run.txt\""
+    ],
+    "invalid_outputs": [
+      "\"bad space\"",
+      "\"%GG\""
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_format_pointer_02",
+    "category": "json_format_pointer",
+    "title": "API路由模板",
+    "scenario": "工具Agent返回URI模板",
+    "request": {
+      "json": {
+        "type": "string",
+        "format": "uri-template"
+      }
+    },
+    "valid_outputs": [
+      "\"/repos/{owner}/{repo}\"",
+      "\"/search{?q}\""
+    ],
+    "invalid_outputs": [
+      "\"/repos/{owner\"",
+      "\"/bad space\""
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_format_pointer_03",
+    "category": "json_format_pointer",
+    "title": "补丁JSON定位",
+    "scenario": "JSON编辑Agent返回标准pointer",
+    "request": {
+      "json": {
+        "type": "string",
+        "format": "json-pointer"
+      }
+    },
+    "valid_outputs": [
+      "\"/config/name\"",
+      "\"/a~1b/~0key\""
+    ],
+    "invalid_outputs": [
+      "\"config/name\"",
+      "\"/bad~2key\""
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_format_pointer_04",
+    "category": "json_format_pointer",
+    "title": "相对JSON定位",
+    "scenario": "树结构Agent返回相对pointer",
+    "request": {
+      "json": {
+        "type": "string",
+        "format": "relative-json-pointer"
+      }
+    },
+    "valid_outputs": [
+      "\"0/name\"",
+      "\"1#\""
+    ],
+    "invalid_outputs": [
+      "\"01/name\"",
+      "\"/name\""
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_format_pointer_05",
+    "category": "json_format_pointer",
+    "title": "诊断引用与字段定位",
+    "scenario": "诊断Agent引用报告及字段",
+    "request": {
+      "json": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string",
+            "format": "uri-reference"
+          },
+          "pointer": {
+            "type": "string",
+            "format": "json-pointer"
+          }
+        },
+        "required": [
+          "ref",
+          "pointer"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "valid_outputs": [
+      "{\"ref\": \"report.json\", \"pointer\": \"/errors/0\"}",
+      "{\"ref\": \"../build.json\", \"pointer\": \"/status\"}"
+    ],
+    "invalid_outputs": [
+      "{\"ref\": \"report.json\", \"pointer\": \"status\"}",
+      "{\"ref\": \"bad space\", \"pointer\": \"/status\"}"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_numeric_bounds_01",
+    "category": "json_numeric_bounds",
+    "title": "重试次数",
+    "scenario": "执行Agent限制重试次数为0至5",
+    "request": {
+      "json": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 5
+      }
+    },
+    "valid_outputs": [
+      "0",
+      "5"
+    ],
+    "invalid_outputs": [
+      "-1",
+      "6"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_numeric_bounds_02",
+    "category": "json_numeric_bounds",
+    "title": "排他整数预算",
+    "scenario": "规划Agent使用大于0小于4的预算",
+    "request": {
+      "json": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "exclusiveMaximum": 4
+      }
+    },
+    "valid_outputs": [
+      "1",
+      "3"
+    ],
+    "invalid_outputs": [
+      "0",
+      "4"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_numeric_bounds_03",
+    "category": "json_numeric_bounds",
+    "title": "置信度区间",
+    "scenario": "检索Agent限定0至1评分",
+    "request": {
+      "json": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 1
+      }
+    },
+    "valid_outputs": [
+      "0.25",
+      "0.75"
+    ],
+    "invalid_outputs": [
+      "-0.1",
+      "1.1"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_numeric_bounds_04",
+    "category": "json_numeric_bounds",
+    "title": "有符号调整量",
+    "scenario": "优化Agent限定-1至1开区间调整量",
+    "request": {
+      "json": {
+        "type": "number",
+        "exclusiveMinimum": -1,
+        "exclusiveMaximum": 1
+      }
+    },
+    "valid_outputs": [
+      "-0.5",
+      "0.5"
+    ],
+    "invalid_outputs": [
+      "-1",
+      "1"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_numeric_bounds_05",
+    "category": "json_numeric_bounds",
+    "title": "超时与并发预算",
+    "scenario": "执行计划约束超时和并发",
+    "request": {
+      "json": {
+        "type": "object",
+        "properties": {
+          "timeout": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 60
+          },
+          "workers": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4
+          }
+        },
+        "required": [
+          "timeout",
+          "workers"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "valid_outputs": [
+      "{\"timeout\": 30, \"workers\": 2}",
+      "{\"timeout\": 60, \"workers\": 4}"
+    ],
+    "invalid_outputs": [
+      "{\"timeout\": 0, \"workers\": 2}",
+      "{\"timeout\": 30, \"workers\": 5}"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_anyof_01",
+    "category": "json_anyof",
+    "title": "可空补丁描述",
+    "scenario": "编辑Agent无修改时返回null",
+    "request": {
+      "json": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "valid_outputs": [
+      "\"fix import\"",
+      "null"
+    ],
+    "invalid_outputs": [
+      "1",
+      "[]"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_anyof_02",
+    "category": "json_anyof",
+    "title": "行号或符号名",
+    "scenario": "定位Agent支持数字行号或符号名",
+    "request": {
+      "json": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "string"
+          }
+        ]
+      }
+    },
+    "valid_outputs": [
+      "12",
+      "\"main\""
+    ],
+    "invalid_outputs": [
+      "true",
+      "{}"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_anyof_03",
+    "category": "json_anyof",
+    "title": "读取或测试工具参数",
+    "scenario": "规划Agent返回两类互异工具参数",
+    "request": {
+      "json": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "op": {
+                "const": "read"
+              },
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "op",
+              "path"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "op": {
+                "const": "test"
+              },
+              "target": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "op",
+              "target"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      }
+    },
+    "valid_outputs": [
+      "{\"op\": \"read\", \"path\": \"a.py\"}",
+      "{\"op\": \"test\", \"target\": \"unit\"}"
+    ],
+    "invalid_outputs": [
+      "{\"op\": \"read\", \"target\": \"unit\"}",
+      "{\"op\": \"exec\", \"path\": \"a.py\"}"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_anyof_04",
+    "category": "json_anyof",
+    "title": "批量结果或单条失败",
+    "scenario": "工具返回字符串列表或错误对象",
+    "request": {
+      "json": {
+        "anyOf": [
+          {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          {
+            "type": "object",
+            "properties": {
+              "error": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "error"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      }
+    },
+    "valid_outputs": [
+      "[\"a.py\", \"b.py\"]",
+      "{\"error\": \"timeout\"}"
+    ],
+    "invalid_outputs": [
+      "true",
+      "{\"status\": \"ok\"}"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_anyof_05",
+    "category": "json_anyof",
+    "title": "混合型工具输出字段",
+    "scenario": "Agent输出布尔结果或文字说明",
+    "request": {
+      "json": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "valid_outputs": [
+      "{\"result\": true}",
+      "{\"result\": \"needs review\"}"
+    ],
+    "invalid_outputs": [
+      "{\"result\": 5}",
+      "{}"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_oneof_disjoint_01",
+    "category": "json_oneof_disjoint",
+    "title": "工具定位结果为行号或符号名",
+    "scenario": "Coding Agent 定位函数，返回整数行号或字符串符号。",
+    "request": {
+      "json": {
+        "oneOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "string"
+          }
+        ]
+      }
+    },
+    "valid_outputs": [
+      "21",
+      "\"main\""
+    ],
+    "invalid_outputs": [
+      "true",
+      "null"
+    ],
+    "notes": "两分支 JSON 类型互斥；不以 oneOf 重叠分支回退为支持证据。"
+  },
+  {
+    "id": "json_oneof_disjoint_02",
+    "category": "json_oneof_disjoint",
+    "title": "工具执行成功或缺失结果",
+    "scenario": "Agent 结果为布尔成功标志或 null。",
+    "request": {
+      "json": {
+        "oneOf": [
+          {
+            "type": "boolean"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "valid_outputs": [
+      "true",
+      "null"
+    ],
+    "invalid_outputs": [
+      "0",
+      "\"ok\""
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_oneof_disjoint_03",
+    "category": "json_oneof_disjoint",
+    "title": "修复动作互斥常量",
+    "scenario": "Agent 在两个唯一动作之间决策。",
+    "request": {
+      "json": {
+        "oneOf": [
+          {
+            "const": "retry"
+          },
+          {
+            "const": "abort"
+          }
+        ]
+      }
+    },
+    "valid_outputs": [
+      "\"retry\"",
+      "\"abort\""
+    ],
+    "invalid_outputs": [
+      "\"continue\"",
+      "null"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_oneof_disjoint_04",
+    "category": "json_oneof_disjoint",
+    "title": "测试分类互斥枚举",
+    "scenario": "Coding Agent 将测试归入不相交的状态集合。",
+    "request": {
+      "json": {
+        "oneOf": [
+          {
+            "enum": [
+              "passed",
+              "skipped"
+            ]
+          },
+          {
+            "enum": [
+              "failed",
+              "error"
+            ]
+          }
+        ]
+      }
+    },
+    "valid_outputs": [
+      "\"passed\"",
+      "\"error\""
+    ],
+    "invalid_outputs": [
+      "\"pending\"",
+      "5"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_oneof_disjoint_05",
+    "category": "json_oneof_disjoint",
+    "title": "工具返回路径列表或退出码",
+    "scenario": "Agent 支持数组结果和整数退出码两种返回类型。",
+    "request": {
+      "json": {
+        "oneOf": [
+          {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "maxItems": 3
+          },
+          {
+            "type": "integer"
+          }
+        ]
+      }
+    },
+    "valid_outputs": [
+      "[\"a.py\"]",
+      "0"
+    ],
+    "invalid_outputs": [
+      "true",
+      "null"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_type_union_01",
+    "category": "json_type_union",
+    "title": "可空提交摘要",
+    "scenario": "Coding Agent 暂无摘要时返回 null。",
+    "request": {
+      "json": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    "valid_outputs": [
+      "\"Fix parser\"",
+      "null"
+    ],
+    "invalid_outputs": [
+      "7",
+      "false"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_type_union_02",
+    "category": "json_type_union",
+    "title": "可空任务退出码",
+    "scenario": "Agent 运行尚未完成时退出码为 null。",
+    "request": {
+      "json": {
+        "type": [
+          "integer",
+          "null"
+        ]
+      }
+    },
+    "valid_outputs": [
+      "0",
+      "null"
+    ],
+    "invalid_outputs": [
+      "\"0\"",
+      "1.25"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_type_union_03",
+    "category": "json_type_union",
+    "title": "可空人工确认结果",
+    "scenario": "Agent 等待审批时返回 null，已审批返回布尔值。",
+    "request": {
+      "json": {
+        "type": [
+          "boolean",
+          "null"
+        ]
+      }
+    },
+    "valid_outputs": [
+      "false",
+      "null"
+    ],
+    "invalid_outputs": [
+      "\"yes\"",
+      "1"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_type_union_04",
+    "category": "json_type_union",
+    "title": "单路径或路径列表",
+    "scenario": "Coding Agent 返回一个文件或多个文件。",
+    "request": {
+      "json": {
+        "type": [
+          "string",
+          "array"
+        ],
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "valid_outputs": [
+      "\"main.py\"",
+      "[\"main.py\",\"test.py\"]"
+    ],
+    "invalid_outputs": [
+      "1",
+      "true"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_type_union_05",
+    "category": "json_type_union",
+    "title": "工具结果对象或数组",
+    "scenario": "Agent 读取多个工具返回的 JSON 容器。",
+    "request": {
+      "json": {
+        "type": [
+          "object",
+          "array"
+        ]
+      }
+    },
+    "valid_outputs": [
+      "{\"status\":\"ok\"}",
+      "[\"a\",1]"
+    ],
+    "invalid_outputs": [
+      "null",
+      "\"ok\""
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_local_ref_01",
+    "category": "json_local_ref",
+    "title": "复用任务状态枚举",
+    "scenario": "Agent 通过本地定义引用状态集合。",
+    "request": {
+      "json": {
+        "$defs": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "done"
+            ]
+          }
+        },
+        "$ref": "#/$defs/state"
+      }
+    },
+    "valid_outputs": [
+      "\"queued\"",
+      "\"done\""
+    ],
+    "invalid_outputs": [
+      "\"error\"",
+      "1"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_local_ref_02",
+    "category": "json_local_ref",
+    "title": "工具参数引用本地路径定义",
+    "scenario": "Coding Agent 复用受限路径枚举。",
+    "request": {
+      "json": {
+        "$defs": {
+          "path": {
+            "type": "string",
+            "enum": [
+              "main.py",
+              "test.py"
+            ]
+          }
+        },
+        "type": "object",
+        "properties": {
+          "path": {
+            "$ref": "#/$defs/path"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "valid_outputs": [
+      "{\"path\":\"main.py\"}",
+      "{\"path\":\"test.py\"}"
+    ],
+    "invalid_outputs": [
+      "{\"path\":\"secret.txt\"}",
+      "{}"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_local_ref_03",
+    "category": "json_local_ref",
+    "title": "测试用例数组引用测试对象",
+    "scenario": "Coding Agent 产生测试计划列表。",
+    "request": {
+      "json": {
+        "$defs": {
+          "test": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "enabled": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "name",
+              "enabled"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/test"
+        },
+        "minItems": 1,
+        "maxItems": 2
+      }
+    },
+    "valid_outputs": [
+      "[{\"name\":\"test_parse\",\"enabled\":true}]",
+      "[{\"name\":\"test_io\",\"enabled\":false}]"
+    ],
+    "invalid_outputs": [
+      "[]",
+      "[{\"name\":\"test_parse\",\"enabled\":\"true\"}]"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_local_ref_04",
+    "category": "json_local_ref",
+    "title": "兼容 definitions 本地工具定义",
+    "scenario": "工具协议复用 legacy definitions 里的工具名约束。",
+    "request": {
+      "json": {
+        "definitions": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "read_file",
+              "run_tests"
+            ]
+          }
+        },
+        "$ref": "#/definitions/action"
+      }
+    },
+    "valid_outputs": [
+      "\"read_file\"",
+      "\"run_tests\""
+    ],
+    "invalid_outputs": [
+      "\"write_file\"",
+      "null"
+    ],
+    "notes": "本地引用仅采用原生可解析的普通路径；~0/~1 转义引用另列原生不支持证据。"
+  },
+  {
+    "id": "json_local_ref_05",
+    "category": "json_local_ref",
+    "title": "复用有界行号定义",
+    "scenario": "Coding Agent 复用行号范围。",
+    "request": {
+      "json": {
+        "$defs": {
+          "line": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 99
+          }
+        },
+        "type": "object",
+        "properties": {
+          "start": {
+            "$ref": "#/$defs/line"
+          },
+          "end": {
+            "$ref": "#/$defs/line"
+          }
+        },
+        "required": [
+          "start",
+          "end"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "valid_outputs": [
+      "{\"start\":1,\"end\":2}",
+      "{\"start\":20,\"end\":99}"
+    ],
+    "invalid_outputs": [
+      "{\"start\":0,\"end\":1}",
+      "{\"start\":1,\"end\":100}"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_recursive_ref_01",
+    "category": "json_recursive_ref",
+    "title": "目录树递归子目录",
+    "scenario": "Coding Agent 返回任意深度仓库目录树。",
+    "request": {
+      "json": {
+        "$defs": {
+          "node": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "children": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/node"
+                }
+              }
+            },
+            "required": [
+              "name",
+              "children"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "$ref": "#/$defs/node"
+      }
+    },
+    "valid_outputs": [
+      "{\"name\":\"src\",\"children\":[]}",
+      "{\"name\":\"root\",\"children\":[{\"name\":\"src\",\"children\":[]}]}"
+    ],
+    "invalid_outputs": [
+      "{\"name\":\"src\",\"children\":true}",
+      "{\"name\":\"root\"}"
+    ],
+    "notes": "递归语言，不应计为一般 FSM；仅验证原生入口。"
+  },
+  {
+    "id": "json_recursive_ref_02",
+    "category": "json_recursive_ref",
+    "title": "链式执行计划",
+    "scenario": "Agent 通过 next 形成可变长度执行链。",
+    "request": {
+      "json": {
+        "$defs": {
+          "step": {
+            "type": "object",
+            "properties": {
+              "command": {
+                "type": "string"
+              },
+              "next": {
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/$defs/step"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "command",
+              "next"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "$ref": "#/$defs/step"
+      }
+    },
+    "valid_outputs": [
+      "{\"command\":\"test\",\"next\":null}",
+      "{\"command\":\"build\",\"next\":{\"command\":\"test\",\"next\":null}}"
+    ],
+    "invalid_outputs": [
+      "{\"command\":\"test\",\"next\":7}",
+      "{\"next\":null}"
+    ],
+    "notes": "递归可空链；不是固定深度展开。"
+  },
+  {
+    "id": "json_recursive_ref_03",
+    "category": "json_recursive_ref",
+    "title": "递归分组任务编号",
+    "scenario": "Agent 返回嵌套的任务编号分组。",
+    "request": {
+      "json": {
+        "$defs": {
+          "value": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/value"
+                }
+              }
+            ]
+          }
+        },
+        "$ref": "#/$defs/value"
+      }
+    },
+    "valid_outputs": [
+      "7",
+      "[1,[2,3]]"
+    ],
+    "invalid_outputs": [
+      "true",
+      "[\"bad\"]"
+    ],
+    "notes": "递归数组和整数分支。"
+  },
+  {
+    "id": "json_recursive_ref_04",
+    "category": "json_recursive_ref",
+    "title": "根引用诊断因果树",
+    "scenario": "Coding Agent 汇总错误及其递归原因。",
+    "request": {
+      "json": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string"
+          },
+          "causes": {
+            "type": "array",
+            "items": {
+              "$ref": "#"
+            }
+          }
+        },
+        "required": [
+          "message",
+          "causes"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "valid_outputs": [
+      "{\"message\":\"failed\",\"causes\":[]}",
+      "{\"message\":\"build\",\"causes\":[{\"message\":\"syntax\",\"causes\":[]}]}"
+    ],
+    "invalid_outputs": [
+      "{\"message\":\"failed\",\"causes\":[null]}",
+      "{}"
+    ],
+    "notes": "直接 $ref:\"#\" 引用根 schema。"
+  },
+  {
+    "id": "json_recursive_ref_05",
+    "category": "json_recursive_ref",
+    "title": "递归表达式 AST",
+    "scenario": "Coding Agent 输出整数常量或嵌套取负表达式。",
+    "request": {
+      "json": {
+        "$defs": {
+          "expr": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "literal": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "literal"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "negate": {
+                    "$ref": "#/$defs/expr"
+                  }
+                },
+                "required": [
+                  "negate"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          }
+        },
+        "$ref": "#/$defs/expr"
+      }
+    },
+    "valid_outputs": [
+      "{\"literal\":1}",
+      "{\"negate\":{\"negate\":{\"literal\":2}}}"
+    ],
+    "invalid_outputs": [
+      "{\"literal\":\"one\"}",
+      "{\"negate\":null}"
+    ],
+    "notes": "对象分支 anyOf 中包含递归引用。"
+  },
+  {
+    "id": "json_object_01",
+    "category": "json_object",
+    "title": "工具状态对象",
+    "scenario": "通用工具要求外层 JSON 对象。",
+    "request": {
+      "json_object": true
+    },
+    "valid_outputs": [
+      "{\"status\":\"ok\"}",
+      "{}"
+    ],
+    "invalid_outputs": [
+      "[]",
+      "null"
+    ],
+    "notes": "所有用例请求完全相同；json_object 只约束外层对象，不限制示例中的业务字段。"
+  },
+  {
+    "id": "json_object_02",
+    "category": "json_object",
+    "title": "代码修改摘要对象",
+    "scenario": "Coding Agent 返回文件改动映射。",
+    "request": {
+      "json_object": true
+    },
+    "valid_outputs": [
+      "{\"main.py\":\"updated\"}",
+      "{\"files\":[\"main.py\",\"test.py\"]}"
+    ],
+    "invalid_outputs": [
+      "[]",
+      "null"
+    ],
+    "notes": "所有用例请求完全相同；json_object 只约束外层对象，不限制示例中的业务字段。"
+  },
+  {
+    "id": "json_object_03",
+    "category": "json_object",
+    "title": "嵌套调用结果对象",
+    "scenario": "Agent 聚合异构工具结果。",
+    "request": {
+      "json_object": true
+    },
+    "valid_outputs": [
+      "{\"tool\":{\"name\":\"read\",\"ok\":true}}",
+      "{\"result\":null}"
+    ],
+    "invalid_outputs": [
+      "[]",
+      "null"
+    ],
+    "notes": "所有用例请求完全相同；json_object 只约束外层对象，不限制示例中的业务字段。"
+  },
+  {
+    "id": "json_object_04",
+    "category": "json_object",
+    "title": "运行指标对象",
+    "scenario": "Agent 返回动态指标字段。",
+    "request": {
+      "json_object": true
+    },
+    "valid_outputs": [
+      "{\"latency_ms\":12.5,\"ok\":true}",
+      "{\"count\":0}"
+    ],
+    "invalid_outputs": [
+      "[]",
+      "null"
+    ],
+    "notes": "所有用例请求完全相同；json_object 只约束外层对象，不限制示例中的业务字段。"
+  },
+  {
+    "id": "json_object_05",
+    "category": "json_object",
+    "title": "中文报告对象",
+    "scenario": "Coding Agent 返回中文摘要。",
+    "request": {
+      "json_object": true
+    },
+    "valid_outputs": [
+      "{\"结论\":\"通过\"}",
+      "{\"问题\":[\"需要补充测试\"]}"
+    ],
+    "invalid_outputs": [
+      "[]",
+      "null"
+    ],
+    "notes": "所有用例请求完全相同；json_object 只约束外层对象，不限制示例中的业务字段。"
+  },
+  {
+    "id": "json_empty_01",
+    "category": "json_empty",
+    "title": "任意 JSON 工具结果",
+    "scenario": "Agent 接收无类型限制的工具结果。",
+    "request": {
+      "json": {}
+    },
+    "valid_outputs": [
+      "{\"status\":\"ok\"}",
+      "[\"a\",1]"
+    ],
+    "invalid_outputs": [
+      "{bad}",
+      "[1,]",
+      "not-json"
+    ],
+    "notes": "所有用例请求完全相同；空 schema 允许任意 JSON 值，不代表没有 structured_outputs；原生 validate 的 truthiness 分支跳过空字典，仍另行编译验证。"
+  },
+  {
+    "id": "json_empty_02",
+    "category": "json_empty",
+    "title": "JSON 原始字符串结果",
+    "scenario": "工具只返回 JSON 字符串。",
+    "request": {
+      "json": {}
+    },
+    "valid_outputs": [
+      "\"stdout\"",
+      "\"中文输出\""
+    ],
+    "invalid_outputs": [
+      "{bad}",
+      "[1,]",
+      "not-json"
+    ],
+    "notes": "所有用例请求完全相同；空 schema 允许任意 JSON 值，不代表没有 structured_outputs；原生 validate 的 truthiness 分支跳过空字典，仍另行编译验证。"
+  },
+  {
+    "id": "json_empty_03",
+    "category": "json_empty",
+    "title": "JSON 数字结果",
+    "scenario": "统计工具返回任意 JSON 数值。",
+    "request": {
+      "json": {}
+    },
+    "valid_outputs": [
+      "42",
+      "-1.25"
+    ],
+    "invalid_outputs": [
+      "{bad}",
+      "[1,]",
+      "not-json"
+    ],
+    "notes": "所有用例请求完全相同；空 schema 允许任意 JSON 值，不代表没有 structured_outputs；原生 validate 的 truthiness 分支跳过空字典，仍另行编译验证。"
+  },
+  {
+    "id": "json_empty_04",
+    "category": "json_empty",
+    "title": "JSON 布尔空值结果",
+    "scenario": "工具返回布尔标志或空值。",
+    "request": {
+      "json": {}
+    },
+    "valid_outputs": [
+      "true",
+      "null"
+    ],
+    "invalid_outputs": [
+      "{bad}",
+      "[1,]",
+      "not-json"
+    ],
+    "notes": "所有用例请求完全相同；空 schema 允许任意 JSON 值，不代表没有 structured_outputs；原生 validate 的 truthiness 分支跳过空字典，仍另行编译验证。"
+  },
+  {
+    "id": "json_empty_05",
+    "category": "json_empty",
+    "title": "JSON 深层容器结果",
+    "scenario": "Agent 汇总未知结构嵌套结果。",
+    "request": {
+      "json": {}
+    },
+    "valid_outputs": [
+      "{\"a\":[{\"b\":true}]}",
+      "[1,{\"x\":[null]}]"
+    ],
+    "invalid_outputs": [
+      "{bad}",
+      "[1,]",
+      "not-json"
+    ],
+    "notes": "所有用例请求完全相同；空 schema 允许任意 JSON 值，不代表没有 structured_outputs；原生 validate 的 truthiness 分支跳过空字典，仍另行编译验证。"
+  },
+  {
+    "id": "json_pattern_properties_01",
+    "category": "json_pattern_properties",
+    "title": "环境变量映射",
+    "scenario": "Agent 产生环境配置。",
+    "request": {
+      "json": {
+        "type": "object",
+        "patternProperties": {
+          "^[A-Z_]+$": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "valid_outputs": [
+      "{\"API_KEY\":\"placeholder\"}",
+      "{\"CI\":\"true\",\"MODE\":\"test\"}"
+    ],
+    "invalid_outputs": [
+      "{\"bad-key\":\"x\"}",
+      "{\"CI\":true}"
+    ],
+    "notes": "仅一个 patternProperties 规则；不与 properties/propertyNames 组合；负例分别验证键正则和值约束。"
+  },
+  {
+    "id": "json_pattern_properties_02",
+    "category": "json_pattern_properties",
+    "title": "测试计数映射",
+    "scenario": "Coding Agent 按测试组返回计数。",
+    "request": {
+      "json": {
+        "type": "object",
+        "patternProperties": {
+          "^test_[a-z]+$": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "valid_outputs": [
+      "{\"test_unit\":12}",
+      "{\"test_api\":3,\"test_ui\":4}"
+    ],
+    "invalid_outputs": [
+      "{\"unit\":12}",
+      "{\"test_api\":\"3\"}"
+    ],
+    "notes": "仅一个 patternProperties 规则；不与 properties/propertyNames 组合；负例分别验证键正则和值约束。"
+  },
+  {
+    "id": "json_pattern_properties_03",
+    "category": "json_pattern_properties",
+    "title": "文件状态映射",
+    "scenario": "Coding Agent 按 Python 文件名返回状态。",
+    "request": {
+      "json": {
+        "type": "object",
+        "patternProperties": {
+          "^[a-z]+\\.py$": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "valid_outputs": [
+      "{\"main.py\":true}",
+      "{\"test.py\":false}"
+    ],
+    "invalid_outputs": [
+      "{\"main.js\":true}",
+      "{\"main.py\":\"yes\"}"
+    ],
+    "notes": "仅一个 patternProperties 规则；不与 properties/propertyNames 组合；负例分别验证键正则和值约束。"
+  },
+  {
+    "id": "json_pattern_properties_04",
+    "category": "json_pattern_properties",
+    "title": "任务状态映射",
+    "scenario": "Agent 按数字任务键返回状态。",
+    "request": {
+      "json": {
+        "type": "object",
+        "patternProperties": {
+          "^task_[0-9]+$": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "done"
+            ]
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "valid_outputs": [
+      "{\"task_1\":\"ready\"}",
+      "{\"task_2\":\"done\"}"
+    ],
+    "invalid_outputs": [
+      "{\"task_x\":\"ready\"}",
+      "{\"task_1\":\"failed\"}"
+    ],
+    "notes": "仅一个 patternProperties 规则；不与 properties/propertyNames 组合；负例分别验证键正则和值约束。"
+  },
+  {
+    "id": "json_pattern_properties_05",
+    "category": "json_pattern_properties",
+    "title": "诊断编号映射",
+    "scenario": "Coding Agent 返回动态错误代码。",
+    "request": {
+      "json": {
+        "type": "object",
+        "patternProperties": {
+          "^E[0-9]+$": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "valid_outputs": [
+      "{\"E100\":\"syntax\"}",
+      "{\"E2\":\"type\",\"E3\":\"import\"}"
+    ],
+    "invalid_outputs": [
+      "{\"W1\":\"warning\"}",
+      "{\"E1\":null}"
+    ],
+    "notes": "仅一个 patternProperties 规则；不与 properties/propertyNames 组合；负例分别验证键正则和值约束。"
+  },
+  {
+    "id": "json_property_names_01",
+    "category": "json_property_names",
+    "title": "工具参数键标识符",
+    "scenario": "Agent 动态参数名只允许小写字母和下划线。",
+    "request": {
+      "json": {
+        "type": "object",
+        "propertyNames": {
+          "pattern": "^[a-z_]+$"
+        }
+      }
+    },
+    "valid_outputs": [
+      "{\"path\":\"main.py\"}",
+      "{\"dry_run\":true}"
+    ],
+    "invalid_outputs": [
+      "{\"dry-run\":true}",
+      "{\"Path\":\"main.py\"}"
+    ],
+    "notes": "propertyNames 只限制键，不限制值；不与 properties/patternProperties/unevaluatedProperties:false 组合，也不叠加字符串长度。"
+  },
+  {
+    "id": "json_property_names_02",
+    "category": "json_property_names",
+    "title": "配置键大写标识符",
+    "scenario": "Coding Agent 动态配置名只允许大写字母。",
+    "request": {
+      "json": {
+        "type": "object",
+        "propertyNames": {
+          "pattern": "^[A-Z_]+$"
+        }
+      }
+    },
+    "valid_outputs": [
+      "{\"MODE\":\"test\"}",
+      "{\"COUNT\":2}"
+    ],
+    "invalid_outputs": [
+      "{\"mode\":\"test\"}",
+      "{\"MODE2\":\"test\"}"
+    ],
+    "notes": "propertyNames 只限制键，不限制值；不与 properties/patternProperties/unevaluatedProperties:false 组合，也不叠加字符串长度。"
+  },
+  {
+    "id": "json_property_names_03",
+    "category": "json_property_names",
+    "title": "文件索引键",
+    "scenario": "Agent 使用数字 ID 作为 JSON 字段名。",
+    "request": {
+      "json": {
+        "type": "object",
+        "propertyNames": {
+          "pattern": "^[0-9]+$"
+        }
+      }
+    },
+    "valid_outputs": [
+      "{\"1\":\"main.py\"}",
+      "{\"25\":{\"status\":\"ok\"}}"
+    ],
+    "invalid_outputs": [
+      "{\"file1\":\"main.py\"}",
+      "{\"-1\":\"main.py\"}"
+    ],
+    "notes": "propertyNames 只限制键，不限制值；不与 properties/patternProperties/unevaluatedProperties:false 组合，也不叠加字符串长度。"
+  },
+  {
+    "id": "json_property_names_04",
+    "category": "json_property_names",
+    "title": "任务编号键",
+    "scenario": "Agent 汇总编号任务状态。",
+    "request": {
+      "json": {
+        "type": "object",
+        "propertyNames": {
+          "pattern": "^task_[0-9]+$"
+        }
+      }
+    },
+    "valid_outputs": [
+      "{\"task_1\":true}",
+      "{\"task_12\":\"done\"}"
+    ],
+    "invalid_outputs": [
+      "{\"task_x\":true}",
+      "{\"job_1\":true}"
+    ],
+    "notes": "propertyNames 只限制键，不限制值；不与 properties/patternProperties/unevaluatedProperties:false 组合，也不叠加字符串长度。"
+  },
+  {
+    "id": "json_property_names_05",
+    "category": "json_property_names",
+    "title": "Python 文件名称键",
+    "scenario": "Coding Agent 返回按文件分组的诊断。",
+    "request": {
+      "json": {
+        "type": "object",
+        "propertyNames": {
+          "pattern": "^[a-z]+\\.py$"
+        }
+      }
+    },
+    "valid_outputs": [
+      "{\"main.py\":[]}",
+      "{\"test.py\":{\"ok\":true}}"
+    ],
+    "invalid_outputs": [
+      "{\"main.js\":[]}",
+      "{\"Main.py\":[]}"
+    ],
+    "notes": "propertyNames 只限制键，不限制值；不与 properties/patternProperties/unevaluatedProperties:false 组合，也不叠加字符串长度。"
+  },
+  {
+    "id": "json_property_counts_01",
+    "category": "json_property_counts",
+    "title": "修改建议含一至两项",
+    "scenario": "Coding Agent 从三个可选建议中输出一至两项。",
+    "request": {
+      "json": {
+        "type": "object",
+        "properties": {
+          "lint": {
+            "type": "boolean"
+          },
+          "test": {
+            "type": "boolean"
+          },
+          "build": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "minProperties": 1,
+        "maxProperties": 2
+      }
+    },
+    "valid_outputs": [
+      "{\"lint\":true}",
+      "{\"test\":true,\"build\":false}"
+    ],
+    "invalid_outputs": [
+      "{}",
+      "{\"lint\":true,\"test\":true,\"build\":true}"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_property_counts_02",
+    "category": "json_property_counts",
+    "title": "动态指标恰好两项",
+    "scenario": "Agent 返回两个动态命名的数值指标。",
+    "request": {
+      "json": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "integer"
+        },
+        "minProperties": 2,
+        "maxProperties": 2
+      }
+    },
+    "valid_outputs": [
+      "{\"passed\":5,\"failed\":0}",
+      "{\"read\":1,\"write\":2}"
+    ],
+    "invalid_outputs": [
+      "{\"passed\":5}",
+      "{\"a\":1,\"b\":2,\"c\":3}"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_property_counts_03",
+    "category": "json_property_counts",
+    "title": "必填状态加一个可选字段",
+    "scenario": "Agent 结果要求状态，并允许最多一个补充字段。",
+    "request": {
+      "json": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "additionalProperties": false,
+        "minProperties": 1,
+        "maxProperties": 2
+      }
+    },
+    "valid_outputs": [
+      "{\"status\":\"ok\"}",
+      "{\"status\":\"ok\",\"count\":1}"
+    ],
+    "invalid_outputs": [
+      "{\"detail\":\"x\"}",
+      "{\"status\":\"ok\",\"detail\":\"x\",\"count\":1}"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_property_counts_04",
+    "category": "json_property_counts",
+    "title": "空参数工具对象",
+    "scenario": "无参工具调用必须传空对象。",
+    "request": {
+      "json": {
+        "type": "object",
+        "additionalProperties": true,
+        "maxProperties": 0
+      }
+    },
+    "valid_outputs": [
+      "{}",
+      "{}"
+    ],
+    "invalid_outputs": [
+      "{\"unused\":true}",
+      "[]"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_property_counts_05",
+    "category": "json_property_counts",
+    "title": "动态标签至少一项",
+    "scenario": "Agent 必须提供至少一个任务标签。",
+    "request": {
+      "json": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "string"
+        },
+        "minProperties": 1,
+        "maxProperties": 3
+      }
+    },
+    "valid_outputs": [
+      "{\"owner\":\"agent\"}",
+      "{\"owner\":\"agent\",\"stage\":\"test\"}"
+    ],
+    "invalid_outputs": [
+      "{}",
+      "{\"a\":\"1\",\"b\":\"2\",\"c\":\"3\",\"d\":\"4\"}"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "json_annotations_01",
+    "category": "json_annotations",
+    "title": "标题标注的状态约束",
+    "scenario": "Agent schema 使用 title 供界面显示。",
+    "request": {
+      "json": {
+        "title": "Task status",
+        "type": "string",
+        "enum": [
+          "ready",
+          "done"
+        ]
+      }
+    },
+    "valid_outputs": [
+      "\"ready\"",
+      "\"done\""
+    ],
+    "invalid_outputs": [
+      "\"failed\"",
+      "1"
+    ],
+    "notes": "title 是注释，不是输出约束；约束来自 type/enum。"
+  },
+  {
+    "id": "json_annotations_02",
+    "category": "json_annotations",
+    "title": "带描述的工具开关",
+    "scenario": "工具参数使用 description 向模型说明用途。",
+    "request": {
+      "json": {
+        "description": "Whether to run tests after editing",
+        "type": "boolean"
+      }
+    },
+    "valid_outputs": [
+      "true",
+      "false"
+    ],
+    "invalid_outputs": [
+      "\"true\"",
+      "1"
+    ],
+    "notes": "description 是注释；本测试只验证其不破坏 type。"
+  },
+  {
+    "id": "json_annotations_03",
+    "category": "json_annotations",
+    "title": "带默认值的重试次数",
+    "scenario": "Agent 使用 default 描述建议重试次数。",
+    "request": {
+      "json": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 3,
+        "default": 1
+      }
+    },
+    "valid_outputs": [
+      "0",
+      "3"
+    ],
+    "invalid_outputs": [
+      "4",
+      "-1"
+    ],
+    "notes": "default 不强制等于默认值，也不会在输出中填入缺失字段。"
+  },
+  {
+    "id": "json_annotations_04",
+    "category": "json_annotations",
+    "title": "带示例的提交摘要",
+    "scenario": "Coding Agent 使用 examples 指示摘要格式。",
+    "request": {
+      "json": {
+        "type": "string",
+        "examples": [
+          "Fix parser",
+          "Add tests"
+        ]
+      }
+    },
+    "valid_outputs": [
+      "\"Fix parser\"",
+      "\"Other valid summary\""
+    ],
+    "invalid_outputs": [
+      "7",
+      "null"
+    ],
+    "notes": "examples 不构成 enum；示例外字符串仍合法。"
+  },
+  {
+    "id": "json_annotations_05",
+    "category": "json_annotations",
+    "title": "工具版本兼容注释",
+    "scenario": "Agent schema 使用注释标识未来弃用字段。",
+    "request": {
+      "json": {
+        "title": "Legacy action",
+        "description": "Compatibility tool action",
+        "deprecated": true,
+        "readOnly": false,
+        "writeOnly": false,
+        "$comment": "Metadata only",
+        "type": "string",
+        "enum": [
+          "inspect",
+          "test"
+        ]
+      }
+    },
+    "valid_outputs": [
+      "\"inspect\"",
+      "\"test\""
+    ],
+    "invalid_outputs": [
+      "\"delete\"",
+      "false"
+    ],
+    "notes": "deprecated/readOnly/writeOnly/$comment 是元数据，不是本生成器中的约束。"
+  },
+  {
+    "id": "regex_general_repeat_01",
+    "category": "regex_general_repeat",
+    "title": "仓库路径分段",
+    "scenario": "Coding Agent返回仓库文件路径",
+    "request": {
+      "regex": "src/([a-z]+/)*[a-z]+\\.py"
+    },
+    "valid_outputs": [
+      "src/main.py",
+      "src/pkg/lib/tool.py"
+    ],
+    "invalid_outputs": [
+      "lib/main.py",
+      "src/.py"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "regex_general_repeat_02",
+    "category": "regex_general_repeat",
+    "title": "工单号可选修订",
+    "scenario": "Agent返回工单及可选修订号",
+    "request": {
+      "regex": "ISSUE-[0-9]{2,4}(-r[0-9]+)?"
+    },
+    "valid_outputs": [
+      "ISSUE-12",
+      "ISSUE-1234-r2"
+    ],
+    "invalid_outputs": [
+      "ISSUE-1",
+      "ISSUE-12345"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "regex_general_repeat_03",
+    "category": "regex_general_repeat",
+    "title": "一至三条修改状态",
+    "scenario": "Coding Agent返回有限数量文件状态",
+    "request": {
+      "regex": "(add|edit|delete):[a-z]+(,(add|edit|delete):[a-z]+){0,2}"
+    },
+    "valid_outputs": [
+      "add:main",
+      "edit:test,delete:old"
+    ],
+    "invalid_outputs": [
+      "add:",
+      "move:main"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "regex_general_repeat_04",
+    "category": "regex_general_repeat",
+    "title": "可选符号百分比",
+    "scenario": "监控Agent返回数值和单位",
+    "request": {
+      "regex": "[+-]?[0-9]+(\\.[0-9]{1,2})?%"
+    },
+    "valid_outputs": [
+      "12%",
+      "-12.50%"
+    ],
+    "invalid_outputs": [
+      "12.123%",
+      "%"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "regex_general_repeat_05",
+    "category": "regex_general_repeat",
+    "title": "分组重复命令清单",
+    "scenario": "Agent返回一个或多个受限命令",
+    "request": {
+      "regex": "(build|test)(;(build|test))+"
+    },
+    "valid_outputs": [
+      "build;test",
+      "test;test;build"
+    ],
+    "invalid_outputs": [
+      "build",
+      "run;test"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "regex_unicode_classes_01",
+    "category": "regex_unicode_classes",
+    "title": "中文任务标签",
+    "scenario": "中文Agent返回汉字标签",
+    "request": {
+      "regex": "[\\u4e00-\\u9fff]{1,8}"
+    },
+    "valid_outputs": [
+      "检查",
+      "修复代码"
+    ],
+    "invalid_outputs": [
+      "abc",
+      "检查1"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "regex_unicode_classes_02",
+    "category": "regex_unicode_classes",
+    "title": "任意字符备注",
+    "scenario": "Agent返回带一字符类别前缀的备注",
+    "request": {
+      "regex": "NOTE:.{1,4}"
+    },
+    "valid_outputs": [
+      "NOTE:好",
+      "NOTE:a🙂"
+    ],
+    "invalid_outputs": [
+      "NOTE:",
+      "NOTE:abcde"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "regex_unicode_classes_03",
+    "category": "regex_unicode_classes",
+    "title": "空白分隔状态",
+    "scenario": "Agent兼容空格、制表符及换行分隔",
+    "request": {
+      "regex": "(PASS|FAIL)\\s+[0-9]+"
+    },
+    "valid_outputs": [
+      "PASS 12",
+      "FAIL\t3"
+    ],
+    "invalid_outputs": [
+      "PASS12",
+      "OK 1"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "regex_unicode_classes_04",
+    "category": "regex_unicode_classes",
+    "title": "排除换行路径",
+    "scenario": "Coding Agent返回单行文件标识",
+    "request": {
+      "regex": "FILE:[^\\r\\n:]{1,20}"
+    },
+    "valid_outputs": [
+      "FILE:代码.py",
+      "FILE:main.py"
+    ],
+    "invalid_outputs": [
+      "FILE:a:b",
+      "FILE:a\nb"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "regex_unicode_classes_05",
+    "category": "regex_unicode_classes",
+    "title": "非ASCII任务片段",
+    "scenario": "Agent保留Unicode注释",
+    "request": {
+      "regex": "[^\\x00-\\x7f]{1,5}"
+    },
+    "valid_outputs": [
+      "中文",
+      "λ🙂"
+    ],
+    "invalid_outputs": [
+      "abc",
+      "中a"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "regex_extensions_01",
+    "category": "regex_extensions",
+    "title": "命名组分支标签",
+    "scenario": "Agent输出工具分支标签，命名仅语法而无捕获API",
+    "request": {
+      "regex": "(?<tool>build|test):(?<status>ok|fail)"
+    },
+    "valid_outputs": [
+      "build:ok",
+      "test:fail"
+    ],
+    "invalid_outputs": [
+      "run:ok",
+      "build:unknown"
+    ],
+    "notes": "原生from_regex支持该语法；命名组不会生成命名捕获结果。未使用不支持的inline flags或lookaround。"
+  },
+  {
+    "id": "regex_extensions_02",
+    "category": "regex_extensions",
+    "title": "非捕获组命令",
+    "scenario": "Coding Agent返回工具及版本",
+    "request": {
+      "regex": "(?:lint|test)(?:@[0-9]+)?"
+    },
+    "valid_outputs": [
+      "lint",
+      "test@12"
+    ],
+    "invalid_outputs": [
+      "run",
+      "lint@"
+    ],
+    "notes": "原生from_regex支持该语法；命名组不会生成命名捕获结果。未使用不支持的inline flags或lookaround。"
+  },
+  {
+    "id": "regex_extensions_03",
+    "category": "regex_extensions",
+    "title": "首尾锚定任务号",
+    "scenario": "Agent返回完整单值，不允许前后备注",
+    "request": {
+      "regex": "^TASK-[0-9]{3}$"
+    },
+    "valid_outputs": [
+      "TASK-001",
+      "TASK-987"
+    ],
+    "invalid_outputs": [
+      "xTASK-001",
+      "TASK-001x"
+    ],
+    "notes": "原生from_regex支持该语法；命名组不会生成命名捕获结果。未使用不支持的inline flags或lookaround。"
+  },
+  {
+    "id": "regex_extensions_04",
+    "category": "regex_extensions",
+    "title": "嵌套命名非捕获分组",
+    "scenario": "Agent输出部署环境和提交短ID",
+    "request": {
+      "regex": "^(?<env>(?:dev|prod))/(?<rev>[0-9a-f]{6})$"
+    },
+    "valid_outputs": [
+      "dev/12abef",
+      "prod/abcdef"
+    ],
+    "invalid_outputs": [
+      "test/abcdef",
+      "dev/abcd"
+    ],
+    "notes": "原生from_regex支持该语法；命名组不会生成命名捕获结果。未使用不支持的inline flags或lookaround。"
+  },
+  {
+    "id": "regex_extensions_05",
+    "category": "regex_extensions",
+    "title": "转义控制符字面量",
+    "scenario": "Coding Agent返回固定格式函数定位",
+    "request": {
+      "regex": "^func\\((?<name>[a-z]+)\\)$"
+    },
+    "valid_outputs": [
+      "func(main)",
+      "func(check)"
+    ],
+    "invalid_outputs": [
+      "func[main]",
+      "func()"
+    ],
+    "notes": "原生from_regex支持该语法；命名组不会生成命名捕获结果。未使用不支持的inline flags或lookaround。"
+  },
+  {
+    "id": "grammar_ebnf_01",
+    "category": "grammar_ebnf",
+    "title": "工具调用双规则",
+    "scenario": "Agent使用DSL表达工具名及目标",
+    "request": {
+      "grammar": "root ::= tool \"(\" target \")\"\ntool ::= \"build\" | \"test\"\ntarget ::= [a-z]+"
+    },
+    "valid_outputs": [
+      "build(main)",
+      "test(core)"
+    ],
+    "invalid_outputs": [
+      "run(main)",
+      "build()"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "grammar_ebnf_02",
+    "category": "grammar_ebnf",
+    "title": "文件修改列表",
+    "scenario": "Coding Agent返回至少一个修改文件",
+    "request": {
+      "grammar": "root ::= item (\",\" item)*\nitem ::= action \":\" [a-z]+\naction ::= \"add\" | \"edit\""
+    },
+    "valid_outputs": [
+      "add:main",
+      "edit:test,add:util"
+    ],
+    "invalid_outputs": [
+      "delete:main",
+      "add:"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "grammar_ebnf_03",
+    "category": "grammar_ebnf",
+    "title": "状态带可选原因",
+    "scenario": "Agent返回状态及原因代码",
+    "request": {
+      "grammar": "root ::= status (\":\" reason)?\nstatus ::= \"pass\" | \"fail\"\nreason ::= [0-9]{2,4}"
+    },
+    "valid_outputs": [
+      "pass",
+      "fail:404"
+    ],
+    "invalid_outputs": [
+      "wait",
+      "fail:1"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "grammar_ebnf_04",
+    "category": "grammar_ebnf",
+    "title": "代码审查坐标",
+    "scenario": "Coding Agent输出行列定位",
+    "request": {
+      "grammar": "root ::= \"L\" number \":C\" number\nnumber ::= [1-9] [0-9]*"
+    },
+    "valid_outputs": [
+      "L1:C2",
+      "L123:C45"
+    ],
+    "invalid_outputs": [
+      "L0:C2",
+      "1:2"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "grammar_ebnf_05",
+    "category": "grammar_ebnf",
+    "title": "中文固定操作指令",
+    "scenario": "中文Agent返回操作名和文件类型",
+    "request": {
+      "grammar": "root ::= operation \"：\" kind\noperation ::= \"检查\" | \"修改\"\nkind ::= \"源码\" | \"测试\""
+    },
+    "valid_outputs": [
+      "检查：源码",
+      "修改：测试"
+    ],
+    "invalid_outputs": [
+      "删除：源码",
+      "检查:源码"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "grammar_lark_01",
+    "category": "grammar_lark",
+    "title": "Lark工具调用",
+    "scenario": "Agent复用应用Lark DSL",
+    "request": {
+      "grammar": "start: TOOL \"(\" NAME \")\"\nTOOL: \"build\" | \"test\"\nNAME: /[a-z]+/"
+    },
+    "valid_outputs": [
+      "build(main)",
+      "test(core)"
+    ],
+    "invalid_outputs": [
+      "run(main)",
+      "build()"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "grammar_lark_02",
+    "category": "grammar_lark",
+    "title": "Lark导入空白忽略",
+    "scenario": "Agent返回可带空白的行号列表",
+    "request": {
+      "grammar": "%import common.INT\n%import common.WS\n%ignore WS\nstart: \"lines\" \":\" INT (\",\" INT)*"
+    },
+    "valid_outputs": [
+      "lines:1",
+      "lines : 1, 20"
+    ],
+    "invalid_outputs": [
+      "line:1",
+      "lines:a"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "grammar_lark_03",
+    "category": "grammar_lark",
+    "title": "Lark可选参数",
+    "scenario": "Coding Agent输出可选目标的命令",
+    "request": {
+      "grammar": "start: \"test\" [\" \" TARGET]\nTARGET: /[a-z]+/"
+    },
+    "valid_outputs": [
+      "test",
+      "test core"
+    ],
+    "invalid_outputs": [
+      "test ",
+      "build core"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "grammar_lark_04",
+    "category": "grammar_lark",
+    "title": "LarkASCII不区分大小写",
+    "scenario": "Agent接收大小写不同的状态名",
+    "request": {
+      "grammar": "start: \"pass\"i | \"fail\"i"
+    },
+    "valid_outputs": [
+      "PASS",
+      "Fail"
+    ],
+    "invalid_outputs": [
+      "WAIT",
+      "passing"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "grammar_lark_05",
+    "category": "grammar_lark",
+    "title": "Lark中文范围",
+    "scenario": "中文Agent返回短中文标签",
+    "request": {
+      "grammar": "start: HAN~2..4\nHAN: \"一\"..\"龥\""
+    },
+    "valid_outputs": [
+      "检查",
+      "修改代码"
+    ],
+    "invalid_outputs": [
+      "中",
+      "检查代码项目"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "grammar_recursive_cfg_01",
+    "category": "grammar_recursive_cfg",
+    "title": "递归布尔表达式",
+    "scenario": "Agent返回括号嵌套策略表达式",
+    "request": {
+      "grammar": "root ::= expr\nexpr ::= \"ok\" | \"(\" expr \")\" | \"(\" expr \"&\" expr \")\""
+    },
+    "valid_outputs": [
+      "ok",
+      "((ok)&ok)"
+    ],
+    "invalid_outputs": [
+      "(ok",
+      "(ok|ok)"
+    ],
+    "notes": "任意递归深度的上下文无关语言；有限样例不构成全语言证明。"
+  },
+  {
+    "id": "grammar_recursive_cfg_02",
+    "category": "grammar_recursive_cfg",
+    "title": "递归任务树",
+    "scenario": "规划Agent返回嵌套子任务",
+    "request": {
+      "grammar": "root ::= task\ntask ::= \"task\" | \"[\" task (\",\" task)* \"]\""
+    },
+    "valid_outputs": [
+      "task",
+      "[task,[task,task]]"
+    ],
+    "invalid_outputs": [
+      "[]",
+      "[task,]"
+    ],
+    "notes": "任意递归深度的上下文无关语言；有限样例不构成全语言证明。"
+  },
+  {
+    "id": "grammar_recursive_cfg_03",
+    "category": "grammar_recursive_cfg",
+    "title": "平衡补丁块",
+    "scenario": "Coding Agent输出严格嵌套花括号",
+    "request": {
+      "grammar": "root ::= block\nblock ::= \"{\" block* \"}\""
+    },
+    "valid_outputs": [
+      "{}",
+      "{{}{}}"
+    ],
+    "invalid_outputs": [
+      "{",
+      "}{"
+    ],
+    "notes": "任意递归深度的上下文无关语言；有限样例不构成全语言证明。"
+  },
+  {
+    "id": "grammar_recursive_cfg_04",
+    "category": "grammar_recursive_cfg",
+    "title": "递归类型表达式",
+    "scenario": "Coding Agent返回容器嵌套类型",
+    "request": {
+      "grammar": "root ::= type\ntype ::= \"int\" | \"str\" | \"list<\" type \">\" | \"map<str,\" type \">\""
+    },
+    "valid_outputs": [
+      "int",
+      "map<str,list<int>>"
+    ],
+    "invalid_outputs": [
+      "list<>",
+      "map<int,str>"
+    ],
+    "notes": "任意递归深度的上下文无关语言；有限样例不构成全语言证明。"
+  },
+  {
+    "id": "grammar_recursive_cfg_05",
+    "category": "grammar_recursive_cfg",
+    "title": "递归函数表达式",
+    "scenario": "Coding Agent返回嵌套调用表达式",
+    "request": {
+      "grammar": "root ::= expr\nexpr ::= \"x\" | \"f(\" expr \")\" | \"g(\" expr \",\" expr \")\""
+    },
+    "valid_outputs": [
+      "f(x)",
+      "g(f(x),g(x,x))"
+    ],
+    "invalid_outputs": [
+      "f()",
+      "g(x)"
+    ],
+    "notes": "任意递归深度的上下文无关语言；有限样例不构成全语言证明。"
+  },
+  {
+    "id": "structural_tag_legacy_01",
+    "category": "structural_tag_legacy",
+    "title": "文件读取工具",
+    "scenario": "Agent自由文本中嵌入JSON工具调用",
+    "request": {
+      "structural_tag": "{\"structures\": [{\"begin\": \"<tool=read>\", \"schema\": {\"type\": \"object\", \"properties\": {\"path\": {\"type\": \"string\"}}, \"required\": [\"path\"], \"additionalProperties\": false}, \"end\": \"</tool>\"}], \"triggers\": [\"<tool=\"]}"
+    },
+    "valid_outputs": [
+      "<tool=read>{\"path\":\"main.py\"}</tool>",
+      "准备执行。<tool=read>{\"path\":\"main.py\"}</tool>"
+    ],
+    "invalid_outputs": [
+      "<tool=read>{\"path\":12}</tool>",
+      "<tool=read>{\"other\":\"main.py\"}</tool>"
+    ],
+    "notes": "legacy structures/triggers接口；自由文本本来合法，因此负例必须完整触发受约束标签。"
+  },
+  {
+    "id": "structural_tag_legacy_02",
+    "category": "structural_tag_legacy",
+    "title": "行号定位工具",
+    "scenario": "Agent自由文本中嵌入JSON工具调用",
+    "request": {
+      "structural_tag": "{\"structures\": [{\"begin\": \"<tool=locate>\", \"schema\": {\"type\": \"object\", \"properties\": {\"line\": {\"type\": \"integer\"}}, \"required\": [\"line\"], \"additionalProperties\": false}, \"end\": \"</tool>\"}], \"triggers\": [\"<tool=\"]}"
+    },
+    "valid_outputs": [
+      "<tool=locate>{\"line\":12}</tool>",
+      "准备执行。<tool=locate>{\"line\":12}</tool>"
+    ],
+    "invalid_outputs": [
+      "<tool=locate>{\"line\":\"bad\"}</tool>",
+      "<tool=locate>{\"other\":12}</tool>"
+    ],
+    "notes": "legacy structures/triggers接口；自由文本本来合法，因此负例必须完整触发受约束标签。"
+  },
+  {
+    "id": "structural_tag_legacy_03",
+    "category": "structural_tag_legacy",
+    "title": "确认工具",
+    "scenario": "Agent自由文本中嵌入JSON工具调用",
+    "request": {
+      "structural_tag": "{\"structures\": [{\"begin\": \"<tool=confirm>\", \"schema\": {\"type\": \"object\", \"properties\": {\"approved\": {\"type\": \"boolean\"}}, \"required\": [\"approved\"], \"additionalProperties\": false}, \"end\": \"</tool>\"}], \"triggers\": [\"<tool=\"]}"
+    },
+    "valid_outputs": [
+      "<tool=confirm>{\"approved\":true}</tool>",
+      "准备执行。<tool=confirm>{\"approved\":true}</tool>"
+    ],
+    "invalid_outputs": [
+      "<tool=confirm>{\"approved\":\"yes\"}</tool>",
+      "<tool=confirm>{\"other\":true}</tool>"
+    ],
+    "notes": "legacy structures/triggers接口；自由文本本来合法，因此负例必须完整触发受约束标签。"
+  },
+  {
+    "id": "structural_tag_legacy_04",
+    "category": "structural_tag_legacy",
+    "title": "变更类别工具",
+    "scenario": "Agent自由文本中嵌入JSON工具调用",
+    "request": {
+      "structural_tag": "{\"structures\": [{\"begin\": \"<tool=change>\", \"schema\": {\"type\": \"object\", \"properties\": {\"kind\": {\"type\": \"string\"}}, \"required\": [\"kind\"], \"additionalProperties\": false}, \"end\": \"</tool>\"}], \"triggers\": [\"<tool=\"]}"
+    },
+    "valid_outputs": [
+      "<tool=change>{\"kind\":\"edit\"}</tool>",
+      "准备执行。<tool=change>{\"kind\":\"edit\"}</tool>"
+    ],
+    "invalid_outputs": [
+      "<tool=change>{\"kind\":12}</tool>",
+      "<tool=change>{\"other\":\"edit\"}</tool>"
+    ],
+    "notes": "legacy structures/triggers接口；自由文本本来合法，因此负例必须完整触发受约束标签。"
+  },
+  {
+    "id": "structural_tag_legacy_05",
+    "category": "structural_tag_legacy",
+    "title": "测试结果工具",
+    "scenario": "Agent自由文本中嵌入JSON工具调用",
+    "request": {
+      "structural_tag": "{\"structures\": [{\"begin\": \"<tool=result>\", \"schema\": {\"type\": \"object\", \"properties\": {\"passed\": {\"type\": \"boolean\"}}, \"required\": [\"passed\"], \"additionalProperties\": false}, \"end\": \"</tool>\"}], \"triggers\": [\"<tool=\"]}"
+    },
+    "valid_outputs": [
+      "<tool=result>{\"passed\":false}</tool>",
+      "准备执行。<tool=result>{\"passed\":false}</tool>"
+    ],
+    "invalid_outputs": [
+      "<tool=result>{\"passed\":0}</tool>",
+      "<tool=result>{\"other\":false}</tool>"
+    ],
+    "notes": "legacy structures/triggers接口；自由文本本来合法，因此负例必须完整触发受约束标签。"
+  },
+  {
+    "id": "structural_tag_new_01",
+    "category": "structural_tag_new",
+    "title": "新式固定标签JSON",
+    "scenario": "Agent以固定标签返回工具参数",
+    "request": {
+      "structural_tag": "{\"type\": \"structural_tag\", \"format\": {\"type\": \"tag\", \"begin\": \"<tool>\", \"content\": {\"type\": \"json_schema\", \"json_schema\": {\"type\": \"object\", \"properties\": {\"file\": {\"type\": \"string\"}}, \"required\": [\"file\"], \"additionalProperties\": false}}, \"end\": \"</tool>\"}}"
+    },
+    "valid_outputs": [
+      "<tool>{\"file\":\"main.py\"}</tool>",
+      "<tool>{\"file\":\"test.py\"}</tool>"
+    ],
+    "invalid_outputs": [
+      "<tool>{\"file\":1}</tool>",
+      "<tool>{}</tool>"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "structural_tag_new_02",
+    "category": "structural_tag_new",
+    "title": "新式标签正则",
+    "scenario": "Agent在代码块标签内返回修订号",
+    "request": {
+      "structural_tag": "{\"type\": \"structural_tag\", \"format\": {\"type\": \"tag\", \"begin\": \"<rev>\", \"content\": {\"type\": \"regex\", \"pattern\": \"[0-9a-f]{6}\"}, \"end\": \"</rev>\"}}"
+    },
+    "valid_outputs": [
+      "<rev>abcdef</rev>",
+      "<rev>123abc</rev>"
+    ],
+    "invalid_outputs": [
+      "<rev>abc</rev>",
+      "<rev>zzzzzz</rev>"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "structural_tag_new_03",
+    "category": "structural_tag_new",
+    "title": "新式组合序列",
+    "scenario": "Agent按固定前缀和结论顺序输出",
+    "request": {
+      "structural_tag": "{\"type\": \"structural_tag\", \"format\": {\"type\": \"sequence\", \"elements\": [{\"type\": \"const_string\", \"value\": \"result:\"}, {\"type\": \"or\", \"elements\": [{\"type\": \"const_string\", \"value\": \"pass\"}, {\"type\": \"const_string\", \"value\": \"fail\"}]}]}}"
+    },
+    "valid_outputs": [
+      "result:pass",
+      "result:fail"
+    ],
+    "invalid_outputs": [
+      "pass",
+      "result:wait"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "structural_tag_new_04",
+    "category": "structural_tag_new",
+    "title": "新式标签内EBNF",
+    "scenario": "Coding Agent标签内输出文件定位DSL",
+    "request": {
+      "structural_tag": "{\"type\": \"structural_tag\", \"format\": {\"type\": \"tag\", \"begin\": \"<loc>\", \"content\": {\"type\": \"grammar\", \"grammar\": \"root ::= \\\"L\\\" [0-9]+ \\\":\\\" [0-9]+\"}, \"end\": \"</loc>\"}}"
+    },
+    "valid_outputs": [
+      "<loc>L1:2</loc>",
+      "<loc>L12:30</loc>"
+    ],
+    "invalid_outputs": [
+      "<loc>1:2</loc>",
+      "<loc>L1:x</loc>"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "structural_tag_new_05",
+    "category": "structural_tag_new",
+    "title": "新式可选诊断标签",
+    "scenario": "Agent输出状态与可选固定诊断段",
+    "request": {
+      "structural_tag": "{\"type\": \"structural_tag\", \"format\": {\"type\": \"sequence\", \"elements\": [{\"type\": \"const_string\", \"value\": \"fail\"}, {\"type\": \"optional\", \"content\": {\"type\": \"tag\", \"begin\": \"<reason>\", \"content\": {\"type\": \"regex\", \"pattern\": \"[0-9]{3}\"}, \"end\": \"</reason>\"}}]}}"
+    },
+    "valid_outputs": [
+      "fail",
+      "fail<reason>404</reason>"
+    ],
+    "invalid_outputs": [
+      "pass",
+      "fail<reason>x</reason>"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "grammar_explicit_token_ids_01",
+    "category": "grammar_explicit_token_ids",
+    "title": "单个数字ID路由",
+    "scenario": "Agent输出采用模型Token ID而非仅字节词面约束",
+    "request": {
+      "grammar": "root ::= Token(15)"
+    },
+    "valid_outputs": [
+      "0"
+    ],
+    "invalid_outputs": [
+      "1"
+    ],
+    "valid_token_ids": [
+      [
+        15
+      ]
+    ],
+    "invalid_token_ids": [
+      [
+        16
+      ]
+    ],
+    "notes": "使用固定Qwen3.8-27B实际词表查询ID；accept_token验证，普通accept_string不能替代token约束校验。 ID来自固定Qwen原词表；输出字符串仅为ID解码展示，不要求其默认分词与指定序列相同。"
+  },
+  {
+    "id": "grammar_explicit_token_ids_02",
+    "category": "grammar_explicit_token_ids",
+    "title": "双ID状态选择",
+    "scenario": "Agent输出采用模型Token ID而非仅字节词面约束",
+    "request": {
+      "grammar": "root ::= Token(15, 16)"
+    },
+    "valid_outputs": [
+      "0",
+      "1"
+    ],
+    "invalid_outputs": [
+      "2"
+    ],
+    "valid_token_ids": [
+      [
+        15
+      ],
+      [
+        16
+      ]
+    ],
+    "invalid_token_ids": [
+      [
+        17
+      ]
+    ],
+    "notes": "使用固定Qwen3.8-27B实际词表查询ID；accept_token验证，普通accept_string不能替代token约束校验。 ID来自固定Qwen原词表；输出字符串仅为ID解码展示，不要求其默认分词与指定序列相同。"
+  },
+  {
+    "id": "grammar_explicit_token_ids_03",
+    "category": "grammar_explicit_token_ids",
+    "title": "工具控制标记后正文",
+    "scenario": "Agent输出采用模型Token ID而非仅字节词面约束",
+    "request": {
+      "grammar": "root ::= Token(248060) \"ok\""
+    },
+    "valid_outputs": [
+      "<|fim_prefix|>ok"
+    ],
+    "invalid_outputs": [
+      "<|fim_prefix|>bad"
+    ],
+    "valid_token_ids": [
+      [
+        248060,
+        547
+      ]
+    ],
+    "invalid_token_ids": [
+      [
+        248060,
+        13458
+      ]
+    ],
+    "notes": "使用固定Qwen3.8-27B实际词表查询ID；accept_token验证，普通accept_string不能替代token约束校验。 ID来自固定Qwen原词表；输出字符串仅为ID解码展示，不要求其默认分词与指定序列相同。"
+  },
+  {
+    "id": "grammar_explicit_token_ids_04",
+    "category": "grammar_explicit_token_ids",
+    "title": "显式ID命令序列",
+    "scenario": "Agent输出采用模型Token ID而非仅字节词面约束",
+    "request": {
+      "grammar": "root ::= Token(64) Token(65)"
+    },
+    "valid_outputs": [
+      "ab"
+    ],
+    "invalid_outputs": [
+      "aa"
+    ],
+    "valid_token_ids": [
+      [
+        64,
+        65
+      ]
+    ],
+    "invalid_token_ids": [
+      [
+        64,
+        64
+      ]
+    ],
+    "notes": "使用固定Qwen3.8-27B实际词表查询ID；accept_token验证，普通accept_string不能替代token约束校验。 ID来自固定Qwen原词表；输出字符串仅为ID解码展示，不要求其默认分词与指定序列相同。"
+  },
+  {
+    "id": "grammar_explicit_token_ids_05",
+    "category": "grammar_explicit_token_ids",
+    "title": "排除指定数字ID",
+    "scenario": "Agent输出采用模型Token ID而非仅字节词面约束",
+    "request": {
+      "grammar": "root ::= ExcludeToken(15)"
+    },
+    "valid_outputs": [
+      "1",
+      "2"
+    ],
+    "invalid_outputs": [
+      "0"
+    ],
+    "valid_token_ids": [
+      [
+        16
+      ],
+      [
+        17
+      ]
+    ],
+    "invalid_token_ids": [
+      [
+        15
+      ]
+    ],
+    "notes": "使用固定Qwen3.8-27B实际词表查询ID；accept_token验证，普通accept_string不能替代token约束校验。 ID来自固定Qwen原词表；输出字符串仅为ID解码展示，不要求其默认分词与指定序列相同。"
+  },
+  {
+    "id": "grammar_backend_extensions_01",
+    "category": "grammar_backend_extensions",
+    "title": "Regex宏ASCII大小写标志",
+    "scenario": "Coding Agent状态DSL中的大小写无关片段",
+    "request": {
+      "grammar": "root ::= \"status:\" Regex(\"pass|fail\", flags=\"i\")"
+    },
+    "valid_outputs": [
+      "status:PASS",
+      "status:Fail"
+    ],
+    "invalid_outputs": [
+      "status:WAIT",
+      "Status:PASS"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "grammar_backend_extensions_02",
+    "category": "grammar_backend_extensions",
+    "title": "Substring原子代码块片段",
+    "scenario": "Coding Agent只能拷贝给定连续代码片段",
+    "request": {
+      "grammar": "root ::= Substring(\"def \", \"main\", \"():\")"
+    },
+    "valid_outputs": [
+      "def main",
+      "main():"
+    ],
+    "invalid_outputs": [
+      "def ():",
+      "mai"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "grammar_backend_extensions_03",
+    "category": "grammar_backend_extensions",
+    "title": "TagDispatch自由文本转工具",
+    "scenario": "Agent自由说明后切入限定工具内容",
+    "request": {
+      "grammar": "root ::= TagDispatch((\"<tool>\", tool), loop_after_dispatch=false)\ntool ::= (\"build\" | \"test\") \"</tool>\""
+    },
+    "valid_outputs": [
+      "说明<tool>build</tool>",
+      "<tool>test</tool>"
+    ],
+    "invalid_outputs": [
+      "<tool>run</tool>",
+      "<tool>build</tool>tail"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "grammar_backend_extensions_04",
+    "category": "grammar_backend_extensions",
+    "title": "显式字符预算规则",
+    "scenario": "Agent输出最多3个Unicode字符的短标签",
+    "request": {
+      "grammar": "root ::= label \";\"\nlabel[max_chars=3] ::= [a-z]*"
+    },
+    "valid_outputs": [
+      "a;",
+      "abc;"
+    ],
+    "invalid_outputs": [
+      "abcd;",
+      "ab1;"
+    ],
+    "notes": ""
+  },
+  {
+    "id": "grammar_backend_extensions_05",
+    "category": "grammar_backend_extensions",
+    "title": "规则后缀lookahead",
+    "scenario": "Coding Agent约束标识符后必须紧接冒号",
+    "request": {
+      "grammar": "root ::= name \":\" [0-9]+\nname ::= [a-z]+ (=\":\")"
+    },
+    "valid_outputs": [
+      "line:12",
+      "x:1"
+    ],
+    "invalid_outputs": [
+      "line=12",
+      ":1"
+    ],
+    "notes": ""
+  }
+]

@@ -57,6 +57,8 @@ include = ["vllm*"]
 [tool.ruff.lint.per-file-ignores]
 # `vllm` is the only installed package; everything else is standalone scripts
 "!vllm/**" = ["INP"]
+# Vendored standalone tool with its own style and legacy module layout.
+"tools/lwd_tokenizer_obfuscation/**" = ["ALL"]
 "vllm/third_party/**" = ["ALL"]
 "vllm/version.py" = ["F401"]
 "vllm/_version.py" = ["ALL"]
