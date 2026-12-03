@@ -549,34 +549,6 @@ def software_identity_matches(manifest: dict) -> bool:
     return _current_software_identity(manifest) == expected
 
 
-def _select_manifest_path(args, path: Path) -> Path:
-    """Choose among auto-detected manifests by current software identity."""
-    candidates = [
-        Path(item)
-        for item in (getattr(args, "_tokenizer_obfuscation_candidates", None) or [])
-    ]
-    if len(candidates) <= 1:
-        return candidates[0] if candidates else path
-    matching = []
-    for candidate in candidates:
-        try:
-            manifest = load_startup_manifest(candidate)
-        except ValueError:
-            continue
-        if software_identity_matches(manifest):
-            matching.append(candidate)
-    if len(matching) > 1:
-        logger.warning(
-            "[LWD] multiple tokenizer_obfuscation manifests match this "
-            "software identity: %s; using %s",
-            [str(item) for item in matching],
-            matching[0],
-        )
-    if matching:
-        return matching[0]
-    return candidates[0]
-
-
 @contextlib.contextmanager
 def _startup_lock(directory: Path):
     """Serialize rebuilds on the same catalog root, matching the builder lock."""
@@ -722,8 +694,7 @@ def _rebuild_startup_artifacts(args, manifest_path: Path, manifest: dict):
 
 def _resolve_startup_manifest(args, path: Path) -> dict:
     """Load the selected manifest, rebuilding it when only versions differ."""
-    path = _select_manifest_path(args, Path(path))
-    manifest = load_startup_manifest(path)
+    manifest = load_startup_manifest(Path(path))
     if software_identity_matches(manifest):
         return manifest
     rebuilt = _rebuild_startup_artifacts(args, Path(path), manifest)

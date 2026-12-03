@@ -7,8 +7,6 @@ output options) must stay on the native path so hosts without the optional
 mixed_tokenizer package can start a native service with --reasoning-parser.
 """
 
-import json
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -107,66 +105,21 @@ def _config_args(**overrides) -> SimpleNamespace:
     return SimpleNamespace(**values)
 
 
-def _mixed_model(tmp_path: Path, manifests: int = 1) -> tuple[Path, list[Path]]:
+def test_absent_block_never_probes_the_model_directory(tmp_path) -> None:
     model = tmp_path / "model"
     model.mkdir()
-    (model / "deployment.json").write_text(
-        json.dumps({"format": "mixed-vllm-deployment-v1"})
-    )
-    paths = []
-    for index in range(manifests):
-        path = model / f"startup-{index}.json"
-        path.write_text(
-            json.dumps(
-                {"effective_config": {"software": {"dependencies": {"vllm": "0.30.0"}}}}
-            )
-        )
-        paths.append(path.resolve())
-    return model, paths
-
-
-def test_native_model_directory_stays_native(tmp_path: Path) -> None:
-    model = tmp_path / "native"
-    model.mkdir()
-    (model / "tokenizer_config.json").write_text(
-        json.dumps({"tokenizer_class": "Qwen2Tokenizer"})
-    )
+    # Markers that an auto-detection path would interpret. Without the
+    # additional-config block they must leave the native path untouched.
+    (model / "deployment.json").write_text('{"format": "mixed-vllm-deployment-v1"}')
     args = _config_args(model=str(model))
     apply_obfuscation_additional_config(args)
     assert args.enable_tokenizer_obfuscation is None
     assert args.tokenizer_obfuscation_artifacts is None
+    assert args.tokenizer_obfuscation_rebuild is None
 
 
-def test_exported_model_directory_enables_obfuscation(tmp_path: Path) -> None:
-    model, manifests = _mixed_model(tmp_path)
-    args = _config_args(model=str(model))
-    apply_obfuscation_additional_config(args)
-    assert args.enable_tokenizer_obfuscation is True
-    assert args.tokenizer_obfuscation_rebuild == "auto"
-    assert args.tokenizer_obfuscation_artifacts == str(manifests[0])
-
-
-def test_multiple_startup_manifests_are_deferred_to_identity_selection(
-    tmp_path: Path,
-) -> None:
-    model, manifests = _mixed_model(tmp_path, manifests=2)
-    args = _config_args(model=str(model))
-    apply_obfuscation_additional_config(args)
-    assert args.enable_tokenizer_obfuscation is True
-    assert args._tokenizer_obfuscation_candidates == [str(item) for item in manifests]
-
-
-def test_missing_startup_manifest_names_the_builder_command(tmp_path: Path) -> None:
-    model, _ = _mixed_model(tmp_path, manifests=0)
-    args = _config_args(model=str(model))
-    with pytest.raises(ValueError, match="scheme31_prepare_startup"):
-        apply_obfuscation_additional_config(args)
-
-
-def test_explicit_disable_wins_over_directory_markers(tmp_path: Path) -> None:
-    model, _ = _mixed_model(tmp_path)
+def test_explicit_disable_stays_native() -> None:
     args = _config_args(
-        model=str(model),
         additional_config={"tokenizer_obfuscation": {"enabled": False}},
     )
     apply_obfuscation_additional_config(args)
@@ -174,15 +127,11 @@ def test_explicit_disable_wins_over_directory_markers(tmp_path: Path) -> None:
     assert args.tokenizer_obfuscation_artifacts is None
 
 
-def test_remote_model_id_is_not_probed() -> None:
-    args = _config_args(model="Qwen/Qwen3.6-27B")
-    apply_obfuscation_additional_config(args)
-    assert args.enable_tokenizer_obfuscation is None
-
-
-def test_trusted_preparation_skips_detection(tmp_path: Path) -> None:
-    model, _ = _mixed_model(tmp_path)
-    args = _config_args(model=str(model), _tokenizer_obfuscation_preparing=True)
+def test_trusted_preparation_skips_parsing() -> None:
+    args = _config_args(
+        _tokenizer_obfuscation_preparing=True,
+        additional_config={"tokenizer_obfuscation": {"artifacts": "/m.json"}},
+    )
     apply_obfuscation_additional_config(args)
     assert args.enable_tokenizer_obfuscation is None
 
