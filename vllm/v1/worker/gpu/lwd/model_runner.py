@@ -11,6 +11,7 @@ from vllm.config.lwd import LwdConnectionId
 from vllm.distributed.parallel_state import get_tp_group
 from vllm.v1.core.sched.output import GrammarOutput, SchedulerOutput
 from vllm.v1.lwd_control.lwd_comm.lwd_id_adapter import parse_edge_id
+from vllm.v1.lwd_control.lwd_control_diag.lwd_control_diag import LwdControlDiag
 from vllm.v1.worker.gpu.input_batch import InputBatch
 from vllm.v1.worker.gpu.lwd.cloud_input import LwdCloudBatchView
 from vllm.v1.worker.gpu.lwd.down_payload import (
@@ -66,6 +67,9 @@ class LwdCloudModelRunnerMixin(GPUModelRunner):
         self._lwd_pending_down_payload: list[LwdDownPayload] | None = None
         self._lwd_request_connections: dict[str, LwdConnectionId] = {}
         self._lwd_down_builder = LwdDownPayloadBuilder(self.device)
+        # Read once at startup: the decision must match the control plane
+        # (token-id C2E) and the edge (passthrough), which read the same env.
+        self._lwd_down_disabled = LwdControlDiag.disable_down_enabled()
 
     def create_speculator(self) -> Any:
         assert self.speculative_config is not None
@@ -196,6 +200,11 @@ class LwdCloudModelRunnerMixin(GPUModelRunner):
         input_batch: InputBatch,
         grammar_output: GrammarOutput | None,
     ) -> tuple[SamplerOutput, torch.Tensor, torch.Tensor]:
+        if self._lwd_down_disabled:
+            # No hidden rows, no rank encode, no DOWN frame: the control
+            # plane carries the sampled token ids to the edge instead.
+            self._lwd_pending_down_payload = None
+            return super().sample(hidden_states, input_batch, grammar_output)
         # Every TP rank collects the step's payloads: DOWN channel endpoints
         # rotate across the DP's ranks, so the sending rank is not always the
         # TP leader. The worker keeps only the connections this rank owns;

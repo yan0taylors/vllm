@@ -33,6 +33,7 @@ from vllm.v1.worker.gpu.lwd.model_runner import (
 )
 from vllm.v1.worker.gpu.lwd.model_state import LwdCloudModelState
 from vllm.v1.worker.gpu.lwd.mtp_speculator import LwdCloudMTPSpeculator
+from vllm.v1.worker.gpu.model_runner import GPUModelRunner
 from vllm.v1.worker.gpu.model_states.default import DefaultModelState
 from vllm.v1.worker.worker_base import WorkerBase
 
@@ -381,3 +382,37 @@ def test_lwd_resume_uses_prompt_boundary_for_remote_rows(
 
     assert inputs_embeds.tolist() == [[7.0, 7.0]]
     assert stage.consumed_rows("r1") == 4
+
+
+class _NoGatherHidden(torch.Tensor):
+    def __getitem__(self, item):
+        raise AssertionError("DOWN-disabled sample() must not gather hidden rows")
+
+
+def _base_sample_captures_logits(self, hidden_states, input_batch, grammar_output):
+    # Stand-in for GPUModelRunner.sample: run the real capture hook like the
+    # base runner does, so "payload skipped" is told apart from "no logits".
+    self.model_state.capture_sample_logits(torch.zeros(input_batch.num_reqs, 8))
+    return "base-sample", torch.ones(1), torch.zeros(1)
+
+
+def test_lwd_runner_disable_down_skips_payload_and_capture(
+    tmp_path, distributed_runtime, monkeypatch
+) -> None:
+    monkeypatch.setenv("VLLM_ASCEND_LWD_DISABLE_DOWN", "1")
+    monkeypatch.setattr(GPUModelRunner, "sample", _base_sample_captures_logits)
+    config = VllmConfig(model_config=_model_config(tmp_path))
+    runner = LwdCloudModelRunnerV2(config, torch.device("cpu"))
+    runner.model = _EmbeddingModel()
+    runner.load_model(model=runner.model)
+    batch = InputBatch.make_dummy(1, 4, runner.input_buffers)
+    hidden = torch.zeros(4, 2).as_subclass(_NoGatherHidden)
+
+    # The switch is latched at construction: clearing the env afterwards
+    # must not bring the DOWN flow back within the process.
+    monkeypatch.delenv("VLLM_ASCEND_LWD_DISABLE_DOWN")
+    sampled, num_sampled, num_rejected = runner.sample(hidden, batch, None)
+
+    assert sampled == "base-sample"
+    assert runner.take_lwd_pending_down_payload() is None
+    assert runner.model_state.take_lwd_sample_logits() is None

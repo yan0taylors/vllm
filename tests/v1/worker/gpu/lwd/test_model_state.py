@@ -52,6 +52,21 @@ def test_lwd_state_owns_fixed_buffers_and_captures_logits(tmp_path) -> None:
     assert state.take_lwd_sample_logits() is None
 
 
+def test_lwd_state_skips_sample_logits_capture_when_down_disabled(
+    tmp_path, monkeypatch
+) -> None:
+    # The switch is read once when the state is built, like at process start.
+    monkeypatch.setenv("VLLM_ASCEND_LWD_DISABLE_DOWN", "1")
+    config = VllmConfig(model_config=_model_config(tmp_path))
+    state = LwdCloudModelState(config, _EmbeddingModel(), None, torch.device("cpu"))
+
+    # Sampling still gets its logits; only the DOWN-side capture is skipped.
+    logits = state.compute_sample_logits(torch.tensor([1.0, 2.0]))
+
+    assert logits.tolist() == [2.0, 4.0]
+    assert state.take_lwd_sample_logits() is None
+
+
 def test_lwd_state_prepares_dummy_embeds_without_local_mm_inputs(tmp_path) -> None:
     config = VllmConfig(model_config=_model_config(tmp_path))
     state = LwdCloudModelState(config, _EmbeddingModel(), None, torch.device("cpu"))

@@ -10,6 +10,7 @@ import torch
 from vllm.config import VllmConfig
 from vllm.config.lwd import LwdConnectionId
 from vllm.v1.core.sched.output import NewRequestData
+from vllm.v1.lwd_control.lwd_control_diag.lwd_control_diag import LwdControlDiag
 from vllm.v1.worker.gpu.input_batch import InputBatch
 from vllm.v1.worker.gpu.lwd.cloud_input import (
     LwdCloudBatchView,
@@ -41,6 +42,8 @@ class LwdCloudModelStateMixin(DefaultModelState):
             enable_lookahead=enable_lookahead,
         )
         self._lwd_sample_logits: torch.Tensor | None = None
+        # Latched at startup; see LwdCloudModelRunnerMixin.init_lwd_cloud_runner.
+        self._lwd_capture_sample_logits = not LwdControlDiag.disable_down_enabled()
         self._lwd_req_indices: dict[str, int] = {}
 
     def bind_lwd_prompt_stage(
@@ -132,7 +135,10 @@ class LwdCloudModelStateMixin(DefaultModelState):
         return self.remote_inputs_embeds[: input_batch.num_tokens_after_padding]
 
     def capture_sample_logits(self, logits: torch.Tensor) -> None:
-        self._lwd_sample_logits = logits
+        # The captured logits only feed the DOWN rank encode; skip them when
+        # the DOWN flow is disabled so no vocab-sized tensor is kept alive.
+        if self._lwd_capture_sample_logits:
+            self._lwd_sample_logits = logits
 
     def clear_lwd_sample_logits(self) -> None:
         self._lwd_sample_logits = None
