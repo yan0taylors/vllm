@@ -12,7 +12,7 @@ import pytest
 import torch
 
 from vllm.v1.executor.multiproc_executor import MultiprocExecutor, WorkerProc
-from vllm.v1.outputs import DraftTokenIds
+from vllm.v1.outputs import AsyncModelRunnerOutput, DraftTokenIds
 
 
 class _ExitWorkerLoop(RuntimeError):
@@ -137,6 +137,89 @@ def test_lwd_down_meta_harvested_before_output_enqueue(monkeypatch):
     assert hidden_numel == 99
     assert seqno == 7
     assert enqueued == [(WorkerProc.ResponseStatus.SUCCESS, output)]
+
+
+def test_lwd_down_meta_harvested_after_async_output_resolved(monkeypatch):
+    calls = []
+    stream = MagicMock()
+    stream.wait_event.side_effect = lambda event: calls.append(("wait", event))
+    done = MagicMock()
+    done.record.side_effect = lambda: calls.append("record")
+    done.synchronize.side_effect = lambda: calls.append("synchronize")
+
+    @contextmanager
+    def stream_context(_stream):
+        calls.append("enter")
+        yield
+        calls.append("exit")
+
+    monkeypatch.setattr(
+        torch,
+        "npu",
+        SimpleNamespace(
+            Stream=MagicMock(return_value=stream),
+            Event=MagicMock(return_value=done),
+            stream=stream_context,
+        ),
+        raising=False,
+    )
+    ready_event = object()
+    connection = "conn-0"
+    inner = SimpleNamespace(
+        lwd_down_carriers=[
+            (
+                torch.tensor([10], dtype=torch.int32),
+                None,
+                ["req-a"],
+                99,
+                7,
+                connection,
+            )
+        ],
+        lwd_meta_ready_events={connection: ready_event},
+    )
+
+    class FakeAsyncOutput(AsyncModelRunnerOutput):
+        model_runner_output = inner
+
+        def get_output(self):
+            calls.append("get_output")
+            return inner
+
+        def get_kv_connector_output(self):
+            return None
+
+    enqueued = []
+
+    def enqueue(result):
+        calls.append("enqueue")
+        enqueued.append(result)
+
+    worker_proc: Any = WorkerProc.__new__(WorkerProc)
+    worker_proc.worker_response_mq = SimpleNamespace(enqueue=enqueue)
+    worker_proc.enqueue_output(FakeAsyncOutput())
+
+    # get_output() is resolved before the DOWN meta harvest, which waits for
+    # the side-stream rank encode. The response is still enqueued last.
+    assert calls == [
+        "get_output",
+        "enter",
+        ("wait", ready_event),
+        "record",
+        "exit",
+        "synchronize",
+        "enqueue",
+    ]
+    assert not hasattr(inner, "lwd_meta_ready_events")
+    assert enqueued == [(WorkerProc.ResponseStatus.SUCCESS, inner)]
+    packed, req_ids, hidden_numel, seqno, harvested_connection = (
+        inner.lwd_down_carriers[0]
+    )
+    assert harvested_connection == connection
+    assert packed.tolist() == [10]
+    assert req_ids == ["req-a"]
+    assert hidden_numel == 99
+    assert seqno == 7
 
 
 def test_lwd_down_meta_requires_ready_event():

@@ -1099,21 +1099,14 @@ class WorkerProc:
         worker_response_mq. If the output is an Exception, it is
         converted to a FAILURE response.
         """
-        inner: Any = (
-            output.get_model_runner_output()
-            if isinstance(output, AsyncModelRunnerOutput)
-            else output
-        )
-        ready_events = getattr(inner, "lwd_meta_ready_events", None)
-        if ready_events is not None:
-            delattr(inner, "lwd_meta_ready_events")
-        carriers = getattr(inner, "lwd_down_carriers", None)
-        if carriers:
-            inner.lwd_down_carriers = self._lwd_harvest_connection_carriers(
-                carriers, ready_events
-            )
-
-        if isinstance(output, AsyncModelRunnerOutput):
+        is_async = isinstance(output, AsyncModelRunnerOutput)
+        inner: Any = output.get_model_runner_output() if is_async else output
+        # Resolve the async output before the LWD meta harvest. get_output()
+        # only waits for the sampled-ids copy, which the scheduler needs to
+        # schedule the next step. The harvest waits for the DOWN rank encode,
+        # which runs on a side stream and feeds only the edge. The LWD carriers
+        # hang off the inner output, which get_output() returns unchanged.
+        if is_async:
             try:
                 output = output.get_output()
             except Exception as e:
@@ -1126,6 +1119,15 @@ class WorkerProc:
                     output = ExceptionWithKVConnectorOutput(str(e), kv_connector_output)
                 else:
                     output = e
+
+        ready_events = getattr(inner, "lwd_meta_ready_events", None)
+        if ready_events is not None:
+            delattr(inner, "lwd_meta_ready_events")
+        carriers = getattr(inner, "lwd_down_carriers", None)
+        if carriers:
+            inner.lwd_down_carriers = self._lwd_harvest_connection_carriers(
+                carriers, ready_events
+            )
 
         if isinstance(output, ExceptionWithKVConnectorOutput):
             result: tuple[WorkerProc.ResponseStatus, Any] = (
