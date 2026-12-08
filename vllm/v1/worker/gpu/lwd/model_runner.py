@@ -214,6 +214,9 @@ class LwdCloudModelRunnerMixin(GPUModelRunner):
         num_draft = input_batch.num_draft_tokens_per_req
         if num_draft is not None:
             num_draft = num_draft.copy()
+        # The previous step's rank encode ran on the side stream and read the
+        # logits and staged row indices that this step is about to reuse.
+        self._lwd_down_builder.wait_previous_encode()
         self.model_state.clear_lwd_sample_logits()
         sampler_output, num_sampled, num_rejected = super().sample(
             hidden_states, input_batch, grammar_output
