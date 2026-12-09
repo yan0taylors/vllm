@@ -79,6 +79,7 @@ from vllm.v1.lwd_control.lwd_comm.lwd_messages import (
     lwd_encode_reasoning_parser_kwargs,
     lwd_encode_structured_outputs,
 )
+from vllm.v1.lwd_control.lwd_control_diag import LwdControlDiag
 from vllm.v1.lwd_control.lwd_exceptions import LwdTransferFailedError
 from vllm.v1.request import Request
 
@@ -122,7 +123,19 @@ class LwdEdgeEngineCore(LwdBaseEngineCore):
     lwd_scheduler_cls = LwdEdgeScheduler
     scheduler: LwdEdgeScheduler
 
+    # Default for objects built without _lwd_assemble (tests); the engine
+    # latches the real switch once at assembly.
+    _lwd_disable_embed_inject: bool = False
+
     def _lwd_assemble(self) -> None:
+        # Read once per process: with DISABLE_EMBED_INJECT the cloud embeds
+        # the prompt itself, so every request notify carries the token ids.
+        self._lwd_disable_embed_inject = LwdControlDiag.disable_embed_inject_enabled()
+        if self._lwd_disable_embed_inject:
+            lwd_logger.info(
+                "[LWD][edge] DISABLE_EMBED_INJECT is on: request notifies carry "
+                "the prompt token ids"
+            )
         # Runtime-added connections (elastic scale-out), keyed by
         # (cloud_id, dp_idx): the engine thread puts, the control-plane IO
         # thread only gets — a keyed read cannot observe a half-applied add.
@@ -997,6 +1010,15 @@ class LwdEdgeEngineCore(LwdBaseEngineCore):
             )
         )
         metadata = self.scheduler.lwd_model_family.request_metadata(request)
+        prompt_token_ids = None
+        if self._lwd_disable_embed_inject:
+            # The cloud embeds the prompt itself, so it needs the real ids.
+            if request.prompt_token_ids is None:
+                raise ValueError(
+                    "[LWD] DISABLE_EMBED_INJECT needs the prompt token ids "
+                    f"req={request.request_id}"
+                )
+            prompt_token_ids = list(request.prompt_token_ids)
         self._lwd_send_to_cloud(
             dp_idx,
             LwdRequestNotify(
@@ -1026,6 +1048,7 @@ class LwdEdgeEngineCore(LwdBaseEngineCore):
                 ),
                 reasoning_ended=reasoning_ended,
                 reasoning_parser_kwargs=reasoning_parser_kwargs,
+                prompt_token_ids=prompt_token_ids,
                 **values,
             ),
         )

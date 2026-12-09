@@ -15,6 +15,7 @@ from vllm.config.lwd import LwdConnectionId
 from vllm.v1.core.sched.async_scheduler import AsyncScheduler
 from vllm.v1.core.sched.output import LwdBatch, LwdBatchType, SchedulerOutput
 from vllm.v1.core.sched.request_queue import FCFSRequestQueue, SchedulingPolicy
+from vllm.v1.engine import FinishReason
 from vllm.v1.lwd_control.control_cloud_scheduler.lwd_cloud_engine import (
     LwdCloudEngineCoreMixin,
 )
@@ -703,6 +704,26 @@ def test_drained_retirement_allows_same_id_reuse(retire_kind: str) -> None:
     engine._lwd_note_arrived(_CONNECTION, 2, [("p", 4)])
     engine._lwd_note_arrived(_CONNECTION, 1, [("p", 99)])
     assert engine.scheduler.lwd_recv_rows == {"p": 4}
+
+
+def test_request_notify_without_token_ids_fails_when_embed_inject_disabled() -> None:
+    """Switch on and a notify without token ids: the cloud has nothing to
+    embed, so it answers ERROR to the edge and enqueues nothing."""
+    engine = _engine()
+    _allow_request_add(engine)
+    engine._lwd_disable_embed_inject = True
+    engine._lwd_ledger.request_routes["p"] = _CONNECTION
+    sent: list[Any] = []
+    engine._lwd_send_until_queued = lambda peer, message: sent.append((peer, message))
+
+    engine._lwd_handle_request_notify(LwdRequestNotify("p", 4))
+
+    assert "p" not in engine._lwd_ledger.prompt_lens
+    assert engine.input_queue.empty()
+    assert len(sent) == 1 and sent[0][0] == _CONNECTION
+    message = sent[0][1]
+    assert message.req_ids == ["p"]
+    assert message.finish_reasons == [int(FinishReason.ERROR)]
 
 
 def test_retired_state_is_bounded_after_drain() -> None:

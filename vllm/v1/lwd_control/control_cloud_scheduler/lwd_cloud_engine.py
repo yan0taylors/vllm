@@ -132,8 +132,20 @@ class LwdCloudEngineCoreMixin(LwdBaseEngineCore):
     lwd_scheduler_cls = LwdCloudScheduler
     scheduler: LwdCloudScheduler
 
+    # Default for objects built without __init__ (tests); the engine latches
+    # the real switch once in __init__.
+    _lwd_disable_embed_inject: bool = False
+
     def __init__(self, *args: Any, lwd_dp_size: int, **kwargs: Any) -> None:
         vllm_config = kwargs["vllm_config"]
+        # Read once per process: with DISABLE_EMBED_INJECT the request
+        # notifies must carry the prompt token ids the cloud embeds itself.
+        self._lwd_disable_embed_inject = LwdControlDiag.disable_embed_inject_enabled()
+        if self._lwd_disable_embed_inject:
+            lwd_logger.info(
+                "[LWD][cloud] DISABLE_EMBED_INJECT is on: requests are built "
+                "from the edge prompt token ids, no UP embedding is injected"
+            )
         if (
             vllm_config.cache_config.enable_prefix_caching
             and getattr(vllm_config, "kv_transfer_config", None) is not None
@@ -869,6 +881,30 @@ class LwdCloudEngineCoreMixin(LwdBaseEngineCore):
 
     def _lwd_handle_request_notify(self, notify: LwdRequestNotify) -> None:
         request_id = notify.request_id
+        if self._lwd_disable_embed_inject and notify.prompt_token_ids is None:
+            # The cloud has nothing to embed for this request: the edge runs
+            # without the switch (or an older build). Injecting the UP
+            # embeddings instead would contradict the switch, so fail the
+            # request and leave the cause in the log.
+            lwd_logger.error(
+                "[LWD][cloud] reject req=%s: DISABLE_EMBED_INJECT is on but the "
+                "request notify carries no prompt token ids (set the switch on "
+                "the edge too)",
+                request_id,
+            )
+            from vllm.v1.engine import FinishReason
+
+            self._lwd_send_until_queued(
+                self._lwd_ledger.request_routes[request_id],
+                LwdC2eNotify(
+                    hidden_num_elements=0,
+                    top_id_ths=[[]],
+                    num_accepted_tokens=[0],
+                    req_ids=[request_id],
+                    finish_reasons=[int(FinishReason.ERROR)],
+                ),
+            )
+            return
         self._lwd_ledger.prompt_lens[request_id] = notify.num_prompt_tokens
         if notify.prefix_nonce:
             self._lwd_ledger.request_nonces[request_id] = notify.prefix_nonce
@@ -934,15 +970,31 @@ class LwdCloudEngineCoreMixin(LwdBaseEngineCore):
         super().shutdown()
 
     def _lwd_build_request(self, req_notify: LwdRequestNotify) -> Request:
-        """Build a placeholder request and adopt the edge's native wire hashes
-        for single-instance prefix negotiation."""
+        """Build the cloud request and adopt the edge's native wire hashes
+        for single-instance prefix negotiation.
+
+        Embedding path: a meta prompt-embeds placeholder stands in for the
+        prompt rows that arrive later over UP. DISABLE_EMBED_INJECT path: the
+        edge shipped the prompt token ids, so the request carries them like
+        a native one and the cloud embeds the prompt itself.
+        """
         sampling_params = self._lwd_build_sampling_params(req_notify)
-        prompt_embeds = torch.empty(
-            req_notify.num_prompt_tokens,
-            self.vllm_config.model_config.get_hidden_size(),
-            dtype=self.vllm_config.model_config.dtype,
-            device="meta",
-        )
+        if self._lwd_disable_embed_inject:
+            if req_notify.prompt_token_ids is None:
+                raise RuntimeError(
+                    "[LWD] DISABLE_EMBED_INJECT request without prompt token "
+                    f"ids: {req_notify.request_id}"
+                )
+            prompt_token_ids: list[int] | None = list(req_notify.prompt_token_ids)
+            prompt_embeds = None
+        else:
+            prompt_token_ids = None
+            prompt_embeds = torch.empty(
+                req_notify.num_prompt_tokens,
+                self.vllm_config.model_config.get_hidden_size(),
+                dtype=self.vllm_config.model_config.dtype,
+                device="meta",
+            )
         local_hasher = getattr(self, "request_block_hasher", None)
         hash_block_size = getattr(self, "_lwd_hash_block_size", 0)
         expected = (
@@ -954,13 +1006,13 @@ class LwdCloudEngineCoreMixin(LwdBaseEngineCore):
         def block_hasher(request: Request) -> list[BlockHash]:
             if request.num_output_tokens > 0:
                 return []
-            # The cloud holds only a meta placeholder for the prompt
-            # embeddings (the real rows arrive later over the UP channel), so
-            # a local token/embedding hash raises "Cannot copy out of meta
-            # tensor".  Adopt the edge's wire chain only when it matches the
-            # cloud hash granularity; otherwise leave the request without
-            # hashes and let add_request fail closed through
-            # lwd_wire_hashes_adopted.
+            # Adopt the edge's wire chain instead of hashing locally: on the
+            # embedding path the cloud holds only a meta placeholder (a local
+            # token/embedding hash raises "Cannot copy out of meta tensor"),
+            # and on the token-id path the edge chain keeps both sides on the
+            # same hash source. Adopt it only when it matches the cloud hash
+            # granularity; otherwise leave the request without hashes and let
+            # add_request fail closed through lwd_wire_hashes_adopted.
             if (
                 local_hasher is not None
                 and not request.block_hashes
@@ -971,7 +1023,7 @@ class LwdCloudEngineCoreMixin(LwdBaseEngineCore):
 
         request = Request(
             request_id=req_notify.request_id,
-            prompt_token_ids=None,
+            prompt_token_ids=prompt_token_ids,
             prompt_embeds=prompt_embeds,
             sampling_params=sampling_params,
             pooling_params=None,

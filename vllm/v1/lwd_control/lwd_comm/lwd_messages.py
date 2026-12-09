@@ -113,6 +113,11 @@ class LwdRequestNotify(msgspec.Struct, gc=False, tag=True):  # type: ignore[call
     kwargs incl. enable_thinking/thinking/reasoning_effort); empty when absent.
     The cloud feeds this to `StructuredOutputManager._get_reasoner` so its
     grammar gate matches the edge's prompt rendering."""
+    prompt_token_ids: list[int] | None = None
+    """Full prompt token ids of the request. The edge sends them when it runs
+    with DISABLE_EMBED_INJECT, so the cloud builds a token-id request and
+    embeds the prompt itself. None on the embedding path, where the cloud
+    takes the prompt from the UP embeddings only."""
 
 
 def lwd_encode_structured_outputs(params: Any) -> str:

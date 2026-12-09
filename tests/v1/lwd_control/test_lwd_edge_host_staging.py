@@ -3,6 +3,8 @@
 
 from types import SimpleNamespace
 
+import pytest
+
 from vllm.config.lwd import LwdConnectionId
 from vllm.v1.lwd_control.control_edge_scheduler.lwd_cloud_dp_account import (
     LwdCloudDpAccount,
@@ -229,3 +231,56 @@ def test_engine_request_notify_uses_scheduler_full_mrope_bytes() -> None:
     assert dp_idx == DP0
     assert isinstance(message, LwdRequestNotify)
     assert message.mrope_positions == b"full-prompt"
+
+
+def _notify_engine(sent: list) -> LwdEdgeEngineCore:
+    engine = object.__new__(LwdEdgeEngineCore)
+    engine.scheduler = SimpleNamespace(
+        lwd_mrope_positions=lambda _: b"",
+        lwd_model_family=SimpleNamespace(
+            request_metadata=lambda _: SimpleNamespace(image_placeholder_spans=[])
+        ),
+    )
+    engine._lwd_probe_chains = {}
+    engine.lwd_config = SimpleNamespace(coordination=None)
+    engine._lwd_send_to_cloud = lambda dp_idx, msg: sent.append((dp_idx, msg))
+    return engine
+
+
+def _token_id_request(prompt_token_ids: list[int] | None) -> SimpleNamespace:
+    sampling_params = SimpleNamespace(
+        **dict(LWD_SAMPLING_DEFAULTS), eos_token_id=99, structured_outputs=None
+    )
+    return SimpleNamespace(
+        request_id="r1",
+        num_prompt_tokens=len(prompt_token_ids or []),
+        num_computed_tokens=0,
+        prompt_token_ids=prompt_token_ids,
+        block_hashes=[],
+        sampling_params=sampling_params,
+        structured_output_request=None,
+        skip_reading_prefix_cache=False,
+    )
+
+
+def test_engine_request_notify_ships_token_ids_only_with_disable_embed_inject() -> None:
+    """With the switch on the notify carries the full prompt token ids; off it
+    stays None and the embedding path is unchanged."""
+    sent: list = []
+    engine = _notify_engine(sent)
+    request = _token_id_request([7, 8, 9])
+
+    # Switch off (class default): embedding path, no token ids on the wire.
+    engine._lwd_notify_request(DP0, request)
+    assert sent[-1][1].prompt_token_ids is None
+
+    # Switch on: the cloud embeds the prompt itself, so it gets the ids.
+    engine._lwd_disable_embed_inject = True
+    engine._lwd_notify_request(DP0, request)
+    assert sent[-1][1].prompt_token_ids == [7, 8, 9]
+
+    # Switch on without ids: the cloud could not embed anything, fail fast.
+    request.prompt_token_ids = None
+    with pytest.raises(ValueError, match="DISABLE_EMBED_INJECT"):
+        engine._lwd_notify_request(DP0, request)
+    assert len(sent) == 2

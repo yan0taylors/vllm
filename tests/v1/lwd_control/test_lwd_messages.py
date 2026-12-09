@@ -142,6 +142,28 @@ def test_request_notify_round_trips_reasoning_metadata() -> None:
     assert lwd_decode_reasoning_parser_kwargs(decoded.reasoning_parser_kwargs) == kwargs
 
 
+def test_request_notify_round_trips_prompt_token_ids() -> None:
+    """prompt_token_ids is an appended field with a default: the new edge
+    sends the real ids, a legacy notify decodes to None."""
+    token_ids = [11, 22, 333]
+    decoded = lwd_decode_edge_to_cloud(
+        lwd_encode_message(
+            LwdRequestNotify(
+                request_id="r1", num_prompt_tokens=3, prompt_token_ids=token_ids
+            )
+        )
+    )
+    assert isinstance(decoded, LwdRequestNotify)
+    assert decoded.prompt_token_ids == token_ids
+
+    # A legacy notify without the field keeps the embedding path (None).
+    legacy = lwd_decode_edge_to_cloud(
+        lwd_encode_message(LwdRequestNotify(request_id="r1", num_prompt_tokens=1))
+    )
+    assert isinstance(legacy, LwdRequestNotify)
+    assert legacy.prompt_token_ids is None
+
+
 def test_reasoning_parser_kwargs_encode_decode_defaults() -> None:
     assert lwd_encode_reasoning_parser_kwargs(None) == ""
     assert lwd_decode_reasoning_parser_kwargs("") is None

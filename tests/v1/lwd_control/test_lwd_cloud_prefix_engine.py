@@ -194,6 +194,33 @@ def test_request_build_adopts_wire_hashes_and_skip_reading() -> None:
     assert request.skip_reading_prefix_cache
 
 
+def test_request_build_uses_wire_token_ids_when_embed_inject_disabled() -> None:
+    """With the switch on the request carries the edge token ids, has no meta
+    embedding placeholder and still adopts the edge hash chain."""
+    engine = object.__new__(LwdCloudEngineCoreMixin)
+    engine._lwd_disable_embed_inject = True
+    engine.request_block_hasher = Mock(
+        side_effect=AssertionError("local hasher must not replace the wire chain")
+    )
+    engine._lwd_hash_block_size = 2
+    engine.vllm_config = SimpleNamespace(
+        model_config=SimpleNamespace(get_hidden_size=lambda: 8, dtype=torch.float32)
+    )
+    notify = LwdRequestNotify(
+        "r", 4, block_hashes=[b"h0", b"h1"], prompt_token_ids=[5, 6, 7, 8]
+    )
+
+    request = engine._lwd_build_request(notify)
+
+    assert request.prompt_token_ids == [5, 6, 7, 8]
+    assert request.prompt_embeds is None
+    assert request.num_prompt_tokens == 4
+    # The native all-token-ids buffer feeds the model runner's prefill rows.
+    assert list(request.all_token_ids) == [5, 6, 7, 8]
+    assert request.block_hashes == [b"h0", b"h1"]
+    assert request.lwd_wire_hashes_adopted
+
+
 @pytest.mark.parametrize("wire_hashes", [[], [b"h0"]])
 def test_request_build_never_hashes_meta_embeds_on_wire_chain_mismatch(
     wire_hashes: list[bytes],
