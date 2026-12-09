@@ -5,5 +5,6 @@ debug 打点转发;只出判定与数据,不持执行适配器,不 import 调度
 from vllm.v1.lwd_control.lwd_control_diag.lwd_control_diag import (
     LwdControlDiag,
 )
+from vllm.v1.lwd_control.lwd_control_diag.lwd_itl_trace import LwdItlTrace
 
-__all__ = ["LwdControlDiag"]
+__all__ = ["LwdControlDiag", "LwdItlTrace"]

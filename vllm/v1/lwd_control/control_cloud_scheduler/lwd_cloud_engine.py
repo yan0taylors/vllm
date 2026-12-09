@@ -72,7 +72,7 @@ from vllm.v1.lwd_control.lwd_comm.lwd_messages import (
     lwd_decode_reasoning_parser_kwargs,
     lwd_decode_structured_outputs,
 )
-from vllm.v1.lwd_control.lwd_control_diag import LwdControlDiag
+from vllm.v1.lwd_control.lwd_control_diag import LwdControlDiag, LwdItlTrace
 from vllm.v1.request import Request
 
 # Sleep between retries of a full outbound queue: step metadata must not be
@@ -131,6 +131,9 @@ class LwdCloudEngineCoreMixin(LwdBaseEngineCore):
 
     lwd_scheduler_cls = LwdCloudScheduler
     scheduler: LwdCloudScheduler
+    # [itl-azy] Default for engines built without _lwd_assemble (tests);
+    # assembly adopts the scheduler's trace so one line covers both sides.
+    _lwd_itl_trace: LwdItlTrace = LwdItlTrace("cloud")
 
     def __init__(self, *args: Any, lwd_dp_size: int, **kwargs: Any) -> None:
         vllm_config = kwargs["vllm_config"]
@@ -298,6 +301,11 @@ class LwdCloudEngineCoreMixin(LwdBaseEngineCore):
             prefix_hash_block_size=prefix_hash_block_size,
         )
         self._lwd_register_recv_hint()
+        # [itl-azy] The scheduler created its trace at construction; the engine
+        # step wrapper stamps into the same object so one line per step carries
+        # both the scheduling phases and the engine-side gaps.
+        self._lwd_itl_trace = self.scheduler.lwd_itl_trace
+        self.scheduler.lwd_itl_trace.owner = "cloud-engine"
         # Business messages are handed to the engine input queue. Request,
         # reservation, routing and coordinator state therefore have one owner:
         # the engine thread, same as the native scheduler and KV manager.
@@ -1050,11 +1058,17 @@ class LwdCloudEngineCoreMixin(LwdBaseEngineCore):
     def step_with_batch_queue(self):
         """Drain the early-recv watermark at the head of the step (done
         MQ -> gate readiness predicate); the rest is native."""
+        trace = self._lwd_itl_trace
+        trace.begin()
         self._lwd_poll_coordination()
+        trace.mark("after_poll")
         self._lwd_drain_irecv_completions()
+        trace.mark("after_drain")
         engine_core_outputs, model_executed = super().step_with_batch_queue()
         self._lwd_publish_finished_usage(engine_core_outputs)
         self._lwd_retire_finished_outputs(engine_core_outputs)
+        trace.mark("out")
+        trace.note("executed", int(model_executed))
         return engine_core_outputs, model_executed
 
     def _lwd_heartbeat_thread(self) -> None:
@@ -1104,11 +1118,17 @@ class LwdCloudEngineCoreMixin(LwdBaseEngineCore):
     def step(self):
         """Same for the synchronous step path: drain the watermark at
         the head of the step, the rest is native."""
+        trace = self._lwd_itl_trace
+        trace.begin()
         self._lwd_poll_coordination()
+        trace.mark("after_poll")
         self._lwd_drain_irecv_completions()
+        trace.mark("after_drain")
         engine_core_outputs, model_executed = super().step()
         self._lwd_publish_finished_usage(engine_core_outputs)
         self._lwd_retire_finished_outputs(engine_core_outputs)
+        trace.mark("out")
+        trace.note("executed", int(model_executed))
         return engine_core_outputs, model_executed
 
     def _lwd_publish_finished_usage(self, engine_core_outputs: Any) -> None:
@@ -1337,8 +1357,11 @@ class LwdCloudEngineCoreMixin(LwdBaseEngineCore):
     def post_step(self, model_executed: bool) -> None:
         """Flush pending c2e to the edge at the end of the step (the
         scheduler only queues them; both native step paths reach this hook)."""
+        trace = self._lwd_itl_trace
+        trace.mark("post_in")
         self._lwd_log_cloud_concurrency()
         if self.scheduler.pending_c2e:
+            trace.mark("c2e_in")
             finished_ids: list[str] = []
             for notify in self.scheduler.pending_c2e:
                 if not notify.req_ids:
@@ -1369,7 +1392,11 @@ class LwdCloudEngineCoreMixin(LwdBaseEngineCore):
             self.scheduler.pending_c2e.clear()
             for request_id in finished_ids:
                 self._lwd_ledger.clear_retired(request_id)
+            trace.mark("c2e_out")
         super().post_step(model_executed)
+        trace.mark("post_out")
+        # [itl-azy] One line per step: the round interval and its breakdown.
+        trace.emit()
 
 
 class LwdCloudEngineCore(LwdCloudEngineCoreMixin, EngineCoreProc):
