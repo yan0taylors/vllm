@@ -97,6 +97,10 @@ class LwdCloudMTPSpeculatorMixin(MTPSpeculator):
         return model_inputs
 
     def _prepare_lwd_prefill_embeds(self, input_batch: InputBatch) -> None:
+        if not self.model_state.lwd_input_assembler.injects_prompt_embeddings:
+            # The cloud embeds the prompt itself: the draft keeps the native
+            # token-id path and embeds the ids with its own table.
+            return
         assert self.inputs_embeds is not None
         num_tokens = input_batch.num_tokens
         has_prompt = False

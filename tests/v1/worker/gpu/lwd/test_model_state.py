@@ -1,11 +1,17 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 
+from dataclasses import replace
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import numpy as np
 import torch
 from transformers import PreTrainedConfig
 
 from vllm.config import VllmConfig
 from vllm.config.model import ModelConfig
+from vllm.v1.worker.gpu.input_batch import InputBatch, InputBuffers
 from vllm.v1.worker.gpu.lwd.model_state import LwdCloudModelState
 from vllm.v1.worker.gpu.model_states.default import DefaultModelState
 
@@ -13,6 +19,13 @@ from vllm.v1.worker.gpu.model_states.default import DefaultModelState
 class _EmbeddingModel(torch.nn.Module):
     def embed_input_ids(self, input_ids: torch.Tensor) -> torch.Tensor:
         return input_ids.to(torch.bfloat16)
+
+
+class _RowEmbeddingModel(_EmbeddingModel):
+    """Embedding shaped ``[num_tokens, 1]`` as the runner expects."""
+
+    def embed_input_ids(self, input_ids: torch.Tensor) -> torch.Tensor:
+        return super().embed_input_ids(input_ids).unsqueeze(-1)
 
     def compute_logits(self, hidden_states: torch.Tensor) -> torch.Tensor:
         return hidden_states * 2
@@ -65,6 +78,35 @@ def test_lwd_state_skips_sample_logits_capture_when_down_disabled(
 
     assert logits.tolist() == [2.0, 4.0]
     assert state.take_lwd_sample_logits() is None
+
+
+def test_lwd_state_embeds_real_prompt_ids_when_injection_disabled(
+    tmp_path, monkeypatch
+) -> None:
+    # The switch is read once when the state is built, like at process start.
+    monkeypatch.setenv("VLLM_ASCEND_LWD_DISABLE_EMBED_INJECT", "1")
+    config = VllmConfig(model_config=_model_config(tmp_path))
+    state = LwdCloudModelState(config, _RowEmbeddingModel(), None, torch.device("cpu"))
+    buffers = InputBuffers(3, 4, torch.device("cpu"))
+    batch = replace(
+        InputBatch.make_dummy(1, 3, buffers, is_padding=False),
+        input_ids=torch.tensor([5, 6, 7], dtype=torch.int32),
+        req_ids=["r1"],
+        idx_mapping_np=np.array([2]),
+        num_computed_tokens_np=np.array([0], dtype=np.int32),
+        prompt_len_np=np.array([3], dtype=np.int32),
+    )
+    req_states = SimpleNamespace(prompt_len=SimpleNamespace(np=np.array([0, 0, 3])))
+
+    with patch.object(state.lwd_input_assembler, "stage_prompt_window") as stage:
+        embeds = state.prepare_inputs_embeds({}, batch, req_states)
+
+    # The prompt rows keep their real ids, so the local embedding is final.
+    assert not state.lwd_input_assembler.injects_prompt_embeddings
+    assert embeds.shape[0] == 3
+    assert embeds[:, 0].tolist() == [5.0, 6.0, 7.0]
+    # The assembler still runs so the host stage cursor advances.
+    stage.assert_called_once()
 
 
 def test_lwd_state_prepares_dummy_embeds_without_local_mm_inputs(tmp_path) -> None:

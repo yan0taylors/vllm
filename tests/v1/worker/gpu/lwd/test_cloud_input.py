@@ -254,3 +254,60 @@ def test_window_allocation_events_gate_first_h2d_and_resize() -> None:
         [17.0, 18.0],
         [19.0, 20.0],
     ]
+
+
+def _cpu_assembler(stage: _PromptStage) -> LwdCloudInputAssembler:
+    return LwdCloudInputAssembler(
+        device=torch.device("cpu"),
+        hidden_size=2,
+        max_num_tokens=4,
+        enable_lookahead=True,
+        prompt_stage=stage,
+    )
+
+
+def test_embed_inject_switch_latched_at_construction(monkeypatch) -> None:
+    stage = _PromptStage(torch.arange(1, 9, dtype=torch.bfloat16), 2)
+    monkeypatch.delenv("VLLM_ASCEND_LWD_DISABLE_EMBED_INJECT", raising=False)
+    enabled = _cpu_assembler(stage)
+    assert enabled.injects_prompt_embeddings is True
+    assert enabled._elements_per_row() == 2
+    monkeypatch.setenv("VLLM_ASCEND_LWD_DISABLE_EMBED_INJECT", "0")
+    assert _cpu_assembler(stage).injects_prompt_embeddings is True
+    monkeypatch.setenv("VLLM_ASCEND_LWD_DISABLE_EMBED_INJECT", "1")
+    disabled = _cpu_assembler(stage)
+    assert disabled.injects_prompt_embeddings is False
+    assert disabled._elements_per_row() == 0
+
+
+def test_disable_embed_inject_advances_stage_without_staging_embeds(
+    monkeypatch,
+) -> None:
+    monkeypatch.setenv("VLLM_ASCEND_LWD_DISABLE_EMBED_INJECT", "1")
+    stage = _PromptStage(torch.arange(1, 9, dtype=torch.bfloat16), 2)
+    assembler = _cpu_assembler(stage)
+    inputs_embeds = torch.full((2, 2), 7, dtype=torch.bfloat16)
+    next_prompt_embeds = torch.full((1, 2), 9, dtype=torch.bfloat16)
+    copy_stream = _Stream()
+    compute_stream = _Stream()
+
+    with (
+        patch("torch.cuda.Stream", return_value=copy_stream),
+        patch("torch.cuda.stream", return_value=nullcontext()),
+        patch("torch.cuda.current_stream", return_value=compute_stream),
+        patch("torch.cuda.Event", side_effect=_StreamEvent),
+        patch.object(assembler, "_stage_one_request") as stage_one,
+        patch.object(assembler, "_stage_lookahead") as stage_lookahead,
+        patch.object(assembler, "_broadcast_lookahead") as broadcast_lookahead,
+    ):
+        assembler.stage_prompt_window(_view(0, 2, 4), inputs_embeds, next_prompt_embeds)
+
+    # No embedding H2D, lookahead or broadcast happens for the prompt rows.
+    stage_one.assert_not_called()
+    stage_lookahead.assert_not_called()
+    broadcast_lookahead.assert_not_called()
+    # inputs_embeds keeps the local embedding of the real token ids.
+    assert inputs_embeds.tolist() == [[7.0, 7.0], [7.0, 7.0]]
+    assert next_prompt_embeds.tolist() == [[9.0, 9.0]]
+    # The host stage cursor still advances, keeping the arrival bookkeeping.
+    assert stage.consumed == 2

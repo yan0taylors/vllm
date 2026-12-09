@@ -2,6 +2,7 @@
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 
 from dataclasses import replace
+from types import SimpleNamespace
 
 import numpy as np
 import torch
@@ -48,6 +49,9 @@ def _speculator() -> LwdCloudMTPSpeculator:
     speculator.hidden_states = torch.zeros((4, 1))
     speculator.model = _EmbeddingModel()
     speculator.model_state = LwdCloudModelState.__new__(LwdCloudModelState)
+    speculator.model_state.lwd_input_assembler = SimpleNamespace(
+        injects_prompt_embeddings=True
+    )
     speculator.model_state.remote_inputs_embeds = torch.tensor(
         [[1.0], [2.0], [3.0], [4.0]]
     )
@@ -90,6 +94,28 @@ def test_pure_decode_keeps_native_token_input_path() -> None:
     assert model_inputs["inputs_embeds"] is None
     assert input_ids is not None
     assert input_ids.data_ptr() == speculator.input_buffers.input_ids.data_ptr()
+
+
+def test_injection_disabled_keeps_native_token_input_path_for_prefill() -> None:
+    speculator = _speculator()
+    speculator.model_state.lwd_input_assembler.injects_prompt_embeddings = False
+    batch = _batch(computed=0)
+    speculator._lwd_draft_batch = batch
+
+    speculator.on_prefill_begin(1)
+    model_inputs = speculator._prepare_draft_model_inputs(
+        speculator.input_buffers, 3, None
+    )
+
+    # The draft embeds the batch token ids with its own table instead of
+    # overlaying the remote prompt embeddings.
+    assert not speculator._lwd_use_remote_embeds
+    assert model_inputs["inputs_embeds"] is None
+    input_ids = model_inputs["input_ids"]
+    assert input_ids is not None
+    assert input_ids.data_ptr() == speculator.input_buffers.input_ids.data_ptr()
+    assert input_ids.tolist() == [0, 0, 7]
+    speculator.on_prefill_end(1)
     speculator.on_prefill_end(1)
 
 

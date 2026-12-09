@@ -107,15 +107,18 @@ class LwdCloudModelStateMixin(DefaultModelState):
         num_tokens = input_batch.num_tokens
         safe_input_ids = input_batch.input_ids[:num_tokens].clone()
         prompt_len_np = req_states.prompt_len.np[input_batch.idx_mapping_np]
-        for index, req_id in enumerate(input_batch.req_ids):
-            del req_id
-            start = int(input_batch.query_start_loc_np[index])
-            end = int(input_batch.query_start_loc_np[index + 1])
-            prompt_len = int(prompt_len_np[index])
-            computed = int(input_batch.num_computed_tokens_np[index])
-            prompt_rows = min(max(prompt_len - computed, 0), end - start)
-            if prompt_rows > 0:
-                safe_input_ids[start : start + prompt_rows] = 0
+        if self.lwd_input_assembler.injects_prompt_embeddings:
+            for index, req_id in enumerate(input_batch.req_ids):
+                del req_id
+                start = int(input_batch.query_start_loc_np[index])
+                end = int(input_batch.query_start_loc_np[index + 1])
+                prompt_len = int(prompt_len_np[index])
+                computed = int(input_batch.num_computed_tokens_np[index])
+                prompt_rows = min(max(prompt_len - computed, 0), end - start)
+                if prompt_rows > 0:
+                    safe_input_ids[start : start + prompt_rows] = 0
+        # With injection disabled the prompt rows keep their real token ids,
+        # so the local embedding below is what the model consumes.
         input_embeddings = self.model.embed_input_ids(safe_input_ids)
         self.remote_inputs_embeds[:num_tokens].copy_(input_embeddings)
         view = LwdCloudBatchView(

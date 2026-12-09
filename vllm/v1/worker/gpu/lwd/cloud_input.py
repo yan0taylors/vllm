@@ -8,6 +8,8 @@ import numpy as np
 import torch
 
 from vllm.config.lwd import LwdConnectionId
+from vllm.lwd_logger import lwd_logger
+from vllm.v1.lwd_control.lwd_control_diag.lwd_control_diag import LwdControlDiag
 
 
 class LwdCloudBatchView(NamedTuple):
@@ -67,6 +69,17 @@ class LwdCloudInputAssembler:
         self.max_num_tokens = max_num_tokens
         self.enable_lookahead = enable_lookahead
         self.prompt_stage = prompt_stage
+        # Latched once at construction (process start): with
+        # DISABLE_EMBED_INJECT the cloud embeds the prompt token ids itself
+        # and the UP embeddings are neither staged nor injected.
+        self.injects_prompt_embeddings = (
+            not LwdControlDiag.disable_embed_inject_enabled()
+        )
+        if not self.injects_prompt_embeddings:
+            lwd_logger.info(
+                "[LWD] DISABLE_EMBED_INJECT is on: the cloud embeds the prompt "
+                "token ids itself and stages no UP embeddings"
+            )
         self._request_connection: Callable[[str], LwdConnectionId] = lambda _req_id: (
             LwdConnectionId(0, 0, 0)
         )
@@ -113,10 +126,10 @@ class LwdCloudInputAssembler:
         next_prompt_embeds: torch.Tensor,
         input_ids: torch.Tensor | None = None,
     ) -> None:
-        del input_ids
-        for req_state_idx in view.idx_mapping_np:
-            if req_state_idx >= 0:
-                next_prompt_embeds[int(req_state_idx)].zero_()
+        if self.injects_prompt_embeddings:
+            for req_state_idx in view.idx_mapping_np:
+                if req_state_idx >= 0:
+                    next_prompt_embeds[int(req_state_idx)].zero_()
         grouped: dict[LwdConnectionId, list[LwdPromptWindow]] = {}
         for window in self._prompt_plan(view):
             connection = self._request_connection(window.req_id)
@@ -124,8 +137,9 @@ class LwdCloudInputAssembler:
         for connection in sorted(grouped):
             plan = grouped[connection]
             staged = self._harvest_window(plan, next_prompt_embeds, view, connection)
-            self._broadcast_lookahead(plan, next_prompt_embeds, view, connection)
-            self._inject_window(staged, view, inputs_embeds)
+            if self.injects_prompt_embeddings:
+                self._broadcast_lookahead(plan, next_prompt_embeds, view, connection)
+            self._inject_window(staged, view, inputs_embeds, input_ids)
 
     def _prompt_plan(self, view: LwdCloudBatchView) -> list[LwdPromptWindow]:
         plan: list[LwdPromptWindow] = []
@@ -156,7 +170,13 @@ class LwdCloudInputAssembler:
         return LwdStagedWindow(device_payload, window_index, plan)
 
     def _elements_per_row(self) -> int:
-        return self.hidden_size
+        return self._embed_elements_per_row()
+
+    def _embed_elements_per_row(self) -> int:
+        """UP embedding elements staged per prompt row; 0 when the cloud
+        embeds the prompt itself, which leaves only the subclass's
+        non-embedding segments in the payload."""
+        return self.hidden_size if self.injects_prompt_embeddings else 0
 
     def _window_buffer(self, numel: int) -> tuple[torch.Tensor, int]:
         if self._window_device is None or self._window_device[0].numel() < numel:
@@ -196,10 +216,12 @@ class LwdCloudInputAssembler:
                 self._copy_stream.wait_event(used_event)
             embed_offset = 0
             for window in plan:
-                self._stage_one_request(window, device_payload, embed_offset)
-                embed_offset += window.rows * self.hidden_size
+                if self.injects_prompt_embeddings:
+                    self._stage_one_request(window, device_payload, embed_offset)
+                embed_offset += window.rows * self._embed_elements_per_row()
             self._stage_window_extras(plan, device_payload, embed_offset)
-            self._stage_lookahead(plan, next_prompt_embeds, view)
+            if self.injects_prompt_embeddings:
+                self._stage_lookahead(plan, next_prompt_embeds, view)
             ready_event = torch.cuda.Event()
             ready_event.record(self._copy_stream)
         torch.cuda.current_stream().wait_event(ready_event)
@@ -290,29 +312,32 @@ class LwdCloudInputAssembler:
         staged: LwdStagedWindow,
         view: LwdCloudBatchView,
         inputs_embeds: torch.Tensor,
+        input_ids: torch.Tensor | None = None,
     ) -> None:
-        total_rows = sum(window.rows for window in staged.plan)
-        embeds = staged.device_payload[: total_rows * self.hidden_size].view(
-            -1, self.hidden_size
-        )
-        row = 0
-        for window in staged.plan:
-            output = int(view.query_start_loc_np[window.req_index])
-            inputs_embeds[output : output + window.rows].copy_(
-                embeds[row : row + window.rows], non_blocking=True
+        if self.injects_prompt_embeddings:
+            total_rows = sum(window.rows for window in staged.plan)
+            embeds = staged.device_payload[: total_rows * self.hidden_size].view(
+                -1, self.hidden_size
             )
-            row += window.rows
+            row = 0
+            for window in staged.plan:
+                output = int(view.query_start_loc_np[window.req_index])
+                inputs_embeds[output : output + window.rows].copy_(
+                    embeds[row : row + window.rows], non_blocking=True
+                )
+                row += window.rows
         if staged.window_index is not None:
             used_event = torch.cuda.Event()
             used_event.record()
             self._window_used_events[staged.window_index] = used_event
         else:
             staged.device_payload.record_stream(torch.cuda.current_stream())
-        self._inject_window_extras(staged, view)
+        self._inject_window_extras(staged, view, input_ids)
 
     def _inject_window_extras(
         self,
         staged: LwdStagedWindow,
         view: LwdCloudBatchView,
+        input_ids: torch.Tensor | None = None,
     ) -> None:
-        del staged, view
+        del staged, view, input_ids
