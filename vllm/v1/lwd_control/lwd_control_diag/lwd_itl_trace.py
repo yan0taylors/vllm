@@ -138,10 +138,12 @@ class LwdItlTrace:
 
 
 # Field order of a worker-side step line: the container first, then the parts
-# LWD adds, then the sampler.
+# inside it. Both a centralized runner and an LWD one fill these; LWD adds
+# ``embeds`` because it prepares embeddings for the model.
 _PHASE_ORDER: tuple[str, ...] = (
     "worker",
     "update_requests",
+    "inputs",
     "embeds",
     "forward",
     "sample_tokens",
@@ -152,31 +154,44 @@ _PHASE_ORDER: tuple[str, ...] = (
 class LwdStepPhases:
     """Phase durations of one runner step, inside the worker process.
 
-    The runner, its model state and the model wrapper share one thread, so
-    plain stamps are enough. The worker resets the object at the start of
-    ``execute_model`` and logs the line when ``sample_tokens`` returns.
+    Owned by the native model runner, so a centralized deployment and an LWD
+    one report the same fields and can be compared line by line. The worker
+    opens the record at the start of ``execute_model`` and logs it when
+    ``sample_tokens`` returns.
 
     Phases:
 
-    - ``worker``: the whole ``execute_model`` call (bookkeeping + input
-      preparation + embeddings + the model call);
-    - ``update_requests``: per-step request and connection bookkeeping;
-    - ``embeds``: ``prepare_inputs_embeds`` (local embed, device copy, prompt
-      window staging);
+    - ``round``: worker step to worker step; the step cadence a client sees as
+      ITL when the engine runs back to back;
+    - ``worker``: the whole ``execute_model`` call as the worker sees it;
+    - ``update_requests``: request bookkeeping (connection resolution and
+      host-stage alignment under LWD);
+    - ``inputs``: input preparation (device buffers, attention metadata);
+    - ``embeds``: ``prepare_inputs_embeds`` (LWD only: local embed, device
+      copy, prompt window staging);
     - ``forward``: the model call itself (one graph launch in graph mode);
-    - ``sample_tokens``: the sampler call: logits, sampling, DOWN payload;
-    - ``sample``: the LWD ``sample`` override inside ``sample_tokens``.
+    - ``sample_tokens``: the sampler call as the worker sees it;
+    - ``sample``: the runner's ``sample`` inside ``sample_tokens``.
     """
 
     def __init__(self) -> None:
         self.steps = 0
+        self._active = False
+        self._prev_begin: float | None = None
+        self._round_ms: float | None = None
         self._ms: dict[str, float] = {}
         self._info: dict[str, object] = {}
 
     def begin(self) -> None:
-        """Start a step: drop the previous step's phases."""
+        """Open a step: drop the previous step's phases and stamp the cadence."""
+        now = time.monotonic()
+        self._round_ms = (
+            None if self._prev_begin is None else (now - self._prev_begin) * 1000.0
+        )
+        self._prev_begin = now
         self._ms = {}
         self._info = {}
+        self._active = True
         self.steps += 1
 
     @staticmethod
@@ -185,27 +200,38 @@ class LwdStepPhases:
 
     def lap(self, name: str, started: float) -> None:
         """Add the time since ``started`` to phase ``name``."""
+        if not self._active:
+            return
         spent = (time.monotonic() - started) * 1000.0
         self._ms[name] = self._ms.get(name, 0.0) + spent
 
     def note(self, name: str, value: object) -> None:
         """Attach a count or flag to the current step's line."""
+        if not self._active:
+            return
         self._info[name] = value
 
     def emit(self, owner: str) -> None:
-        """Log one line for the current step."""
+        """Log one line for the current step, if one is open."""
+        if not self._active:
+            return
+        self._active = False
         if not lwd_logger.isEnabledFor(logging.INFO):
             return
-        fields = [f"{name}={self._ms[name]:.3f}" for name in _PHASE_ORDER if name in self._ms]
+        fields: list[str] = []
+        if self._round_ms is not None:
+            fields.append(f"round={self._round_ms:.3f}")
+        for name in _PHASE_ORDER:
+            if name in self._ms:
+                fields.append(f"{name}={self._ms[name]:.3f}")
         for name in sorted(self._ms.keys() - set(_PHASE_ORDER)):
             fields.append(f"{name}={self._ms[name]:.3f}")
-        # Whatever the container holds that the named phases do not: the native
-        # input preparation, kept as one number.
+        # Whatever the container holds that the named phases do not.
         worker = self._ms.get("worker")
         if worker is not None:
             known = sum(
                 self._ms.get(name, 0.0)
-                for name in ("update_requests", "embeds", "forward")
+                for name in ("update_requests", "inputs", "embeds", "forward")
             )
             fields.append(f"prepare_other={max(worker - known, 0.0):.3f}")
         for name in sorted(self._info):

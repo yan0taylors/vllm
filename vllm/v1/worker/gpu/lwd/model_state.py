@@ -49,9 +49,9 @@ class LwdCloudModelStateMixin(DefaultModelState):
         # Latched at startup; see LwdCloudModelRunnerMixin.init_lwd_cloud_runner.
         self._lwd_capture_sample_logits = not LwdControlDiag.disable_down_enabled()
         self._lwd_req_indices: dict[str, int] = {}
-        # [itl-azy] Worker-side step phases; the runner and the model wrapper
-        # stamp into this object and the cloud worker logs it once per step.
-        self.lwd_itl = LwdStepPhases()
+        # [itl-azy] Mounted on the runner's phase record by the runner's
+        # load_model; stays None (decorators become no-ops) until then.
+        self.lwd_itl: LwdStepPhases | None = None
 
     def bind_lwd_prompt_stage(
         self,
