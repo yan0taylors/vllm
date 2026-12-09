@@ -120,12 +120,6 @@ class LwdItlTrace:
             value = self._ms(begin_mark, end_mark)
             if value is not None:
                 fields.append(f"{name}={value:.3f}")
-        # exec minus update is the part spent waiting for the model output:
-        # execute_model launch plus the NPU forward.
-        exec_ms = self._ms("sched_out", "upd_in")
-        update_ms = self._ms("upd_in", "upd_out")
-        if exec_ms is not None and update_ms is not None:
-            fields.append(f"model={exec_ms - update_ms:.3f}")
         for name in sorted(self._info):
             fields.append(f"{name}={self._info[name]}")
         lwd_logger.info(
