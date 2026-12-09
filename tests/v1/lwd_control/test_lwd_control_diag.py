@@ -26,6 +26,20 @@ def test_switches_strict_one_and_live_read(monkeypatch):
     assert LwdControlDiag.token_passthrough_enabled() is True
 
 
+def test_disable_embed_inject_strict_one(monkeypatch):
+    """DISABLE_EMBED_INJECT 开关:严格 == "1";不影响 DOWN / 直通开关。"""
+    monkeypatch.delenv("VLLM_ASCEND_LWD_DISABLE_EMBED_INJECT", raising=False)
+    monkeypatch.delenv("VLLM_ASCEND_LWD_DISABLE_DOWN", raising=False)
+    assert LwdControlDiag.disable_embed_inject_enabled() is False
+    monkeypatch.setenv("VLLM_ASCEND_LWD_DISABLE_EMBED_INJECT", "true")
+    assert LwdControlDiag.disable_embed_inject_enabled() is False
+    monkeypatch.setenv("VLLM_ASCEND_LWD_DISABLE_EMBED_INJECT", "1")
+    assert LwdControlDiag.disable_embed_inject_enabled() is True
+    # 独立于 DOWN 开关
+    assert LwdControlDiag.disable_down_enabled() is False
+    assert LwdControlDiag.token_passthrough_enabled() is False
+
+
 def _outputs(rows: dict[str, list[int]], finished=()):
     """伪 engine_core_outputs:{0: EngineCoreOutputs(outputs, finished)}。"""
     outputs = [

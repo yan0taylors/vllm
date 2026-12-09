@@ -24,6 +24,11 @@ Diagnostic behavior definitions (troubleshooting semantics):
 Both are strictly == "1" and read on the spot at each call site
 (changing the env in-process takes effect immediately; same name and
 semantics as the read in vllm-ascend envs.py).
+
+DISABLE_EMBED_INJECT (embedding injection off): the UP payload still
+flows, but the cloud embeds the prompt token ids itself and stages no
+UP embeddings. It is read once when the cloud input assembler is built
+(process start), never on the per-step path.
 """
 
 from __future__ import annotations
@@ -99,6 +104,12 @@ class LwdControlDiag:
         """DISABLE_DOWN diagnostic switch: the cloud does not collect /
         sends no DOWN; the edge delivers via passthrough."""
         return os.getenv(_LWD_ENV_PREFIX + "DISABLE_DOWN") == "1"
+
+    @staticmethod
+    def disable_embed_inject_enabled() -> bool:
+        """DISABLE_EMBED_INJECT diagnostic switch: the cloud embeds the
+        prompt token ids itself instead of injecting the UP embeddings."""
+        return os.getenv(_LWD_ENV_PREFIX + "DISABLE_EMBED_INJECT") == "1"
 
     # ------------------------------------------------------------------ #
     # Debug instrumentation forwarding (sole lwd_debug import point)     #
