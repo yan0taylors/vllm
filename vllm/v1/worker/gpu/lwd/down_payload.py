@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 
+import time
 from dataclasses import dataclass
 from typing import NamedTuple
 
@@ -8,6 +9,7 @@ import numpy as np
 import torch
 
 from vllm.config.lwd import LwdConnectionId
+from vllm.lwd_logger import lwd_perf_log
 from vllm.v1.worker.gpu.lwd.pinned_staging import LwdPinnedStaging
 from vllm.v1.worker.gpu.lwd.token_rank import LwdTokenRankEncoder
 
@@ -51,7 +53,16 @@ class LwdDownPayloadBuilder:
             device=self.device,
         )
 
-    def build(self, batch: LwdDownBatch) -> LwdDownPayload | None:
+    def build(
+        self,
+        batch: LwdDownBatch,
+        perf_sample: bool = False,
+        perf_seqno: int | None = None,
+    ) -> LwdDownPayload | None:
+        # #region debug-point E:v2-down-build-start
+        if perf_sample:
+            perf_start_ns = time.perf_counter_ns()
+        # #endregion
         sampled = batch.sampled_token_ids
         if sampled.dim() != 2:
             return None
@@ -68,6 +79,10 @@ class LwdDownPayloadBuilder:
             selection = self._pack_spec_rows(batch, valid)
         if selection is None:
             return None
+        # #region debug-point E:v2-down-pack-done
+        if perf_sample:
+            perf_pack_done_ns = time.perf_counter_ns()
+        # #endregion
         hidden_packet, ranks_list, counts_dev, seg_lens_host = selection
         if seg_lens_host is not None:
             assert counts_dev is not None
@@ -76,10 +91,14 @@ class LwdDownPayloadBuilder:
             n_req = int(valid.sum())
             counts_dev = torch.ones(n_req, dtype=torch.int32, device=self.device)
             meta_dev = torch.cat(ranks_list + [counts_dev, counts_dev])
+        # #region debug-point E:v2-down-meta-done
+        if perf_sample:
+            perf_meta_done_ns = time.perf_counter_ns()
+        # #endregion
         ready_event = torch.cuda.Event()
         ready_event.record()
         req_ids = [req_id for req_id, keep in zip(batch.req_ids, valid) if keep]
-        return LwdDownPayload(
+        payload = LwdDownPayload(
             hidden_packet,
             meta_dev,
             seg_lens_host,
@@ -87,6 +106,40 @@ class LwdDownPayloadBuilder:
             req_ids,
             batch.connection,
         )
+        # #region debug-point E:v2-down-build-report
+        if perf_sample:
+            perf_end_ns = time.perf_counter_ns()
+            lwd_perf_log(
+                "E",
+                "vllm.v1.worker.gpu.lwd.LwdDownPayloadBuilder.build",
+                "V2 DOWN payload build host timeline",
+                event="v2_down_build",
+                deployment="lwd",
+                seqno=perf_seqno,
+                connection=batch.connection,
+                req_ids=req_ids,
+                req_count=len(req_ids),
+                mode=(
+                    "spec"
+                    if batch.num_draft_tokens_per_req is not None
+                    else "plain"
+                ),
+                pack_ms=(perf_pack_done_ns - perf_start_ns) / 1e6,
+                meta_submit_ms=(perf_meta_done_ns - perf_pack_done_ns) / 1e6,
+                ready_event_record_ms=(perf_end_ns - perf_meta_done_ns) / 1e6,
+                total_ms=(perf_end_ns - perf_start_ns) / 1e6,
+                start_monotonic_ns=perf_start_ns,
+                sample_hidden_rows=batch.sample_hidden_states.shape[0],
+                logits_rows=batch.logits.shape[0],
+                vocab_size=batch.logits.shape[-1],
+                hidden_rows=hidden_packet.shape[0],
+                hidden_numel=hidden_packet.numel(),
+                hidden_contiguous=hidden_packet.is_contiguous(),
+                meta_numel=meta_dev.numel(),
+                timing_semantics="host_submit_not_npu_kernel",
+            )
+        # #endregion
+        return payload
 
     def _pack_plain_rows(
         self, batch: LwdDownBatch, valid: np.ndarray

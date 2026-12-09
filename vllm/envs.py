@@ -41,6 +41,11 @@ if TYPE_CHECKING:
     VLLM_CONFIGURE_LOGGING: bool = True
     VLLM_LOGGING_LEVEL: str = "INFO"
     VLLM_LWD_LOG_LEVEL: str = "DISABLE"
+    # #region debug-point A:perf-config
+    VLLM_ASCEND_LWD_PERF_DEBUG: bool = False
+    VLLM_ASCEND_LWD_PERF_LOG_INTERVAL: int = 100
+    VLLM_ASCEND_LWD_PERF_RUN_ID: str = "pre-fix"
+    # #endregion
     VLLM_LWD_CLOUD_API_KEY: str | None = None
     VLLM_LOGGING_PREFIX: str = ""
     VLLM_LOGGING_STREAM: str = "ext://sys.stdout"
@@ -863,6 +868,22 @@ environment_variables: dict[str, Callable[[], Any]] = {
     # Valid values: disable, debug, info, warning, error, critical.
     # Default: disable.
     "VLLM_LWD_LOG_LEVEL": lambda: os.getenv("VLLM_LWD_LOG_LEVEL", "DISABLE").upper(),
+    # #region debug-point A:perf-config
+    # Sampled LWD performance events. These are read once at logger import;
+    # disabled hot paths only evaluate LWD_PERF_DEBUG. Default: disabled.
+    "VLLM_ASCEND_LWD_PERF_DEBUG": lambda: os.getenv(
+        "VLLM_ASCEND_LWD_PERF_DEBUG", "0"
+    )
+    == "1",
+    # Emit one event every N matching steps/transfers/collectives. Default: 100.
+    "VLLM_ASCEND_LWD_PERF_LOG_INTERVAL": lambda: max(
+        1, int(os.getenv("VLLM_ASCEND_LWD_PERF_LOG_INTERVAL", "100"))
+    ),
+    # Free-form label used to distinguish centralized and 1e1c captures.
+    "VLLM_ASCEND_LWD_PERF_RUN_ID": lambda: os.getenv(
+        "VLLM_ASCEND_LWD_PERF_RUN_ID", "pre-fix"
+    ),
+    # #endregion
     # Bearer token for the LWD cloud gateway. None (unset) means the edge
     # sends no Authorization header.
     "VLLM_LWD_CLOUD_API_KEY": lambda: os.getenv("VLLM_LWD_CLOUD_API_KEY"),

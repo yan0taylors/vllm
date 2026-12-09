@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 
+import time
 from typing import Any
 
 import numpy as np
@@ -9,6 +10,11 @@ import torch
 from vllm.config import VllmConfig
 from vllm.config.lwd import LwdConnectionId
 from vllm.distributed.parallel_state import get_tp_group
+from vllm.lwd_logger import (
+    LWD_PERF_DEBUG,
+    LWD_PERF_LOG_INTERVAL,
+    lwd_perf_log,
+)
 from vllm.v1.core.sched.output import GrammarOutput, SchedulerOutput
 from vllm.v1.lwd_control.lwd_comm.lwd_id_adapter import parse_edge_id
 from vllm.v1.lwd_control.lwd_control_diag.lwd_control_diag import LwdControlDiag
@@ -187,8 +193,18 @@ class LwdCloudModelRunnerMixin(GPUModelRunner):
                 [request_connections[req_id] == connection for req_id in req_ids],
                 dtype=np.bool_,
             )
+            # #region debug-point E:v2-down-build-sample
+            perf_seqno = 0
+            perf_sample = False
+            if LWD_PERF_DEBUG:
+                next_seqnos = getattr(self.worker, "_lwd_down_next_seqno", {})
+                perf_seqno = next_seqnos.get(connection, 0)
+                perf_sample = perf_seqno % LWD_PERF_LOG_INTERVAL == 0
+            # #endregion
             payload = self._lwd_down_builder.build(
-                batch._replace(valid_rows=connection_rows, connection=connection)
+                batch._replace(valid_rows=connection_rows, connection=connection),
+                perf_sample=perf_sample,
+                perf_seqno=perf_seqno,
             )
             if payload is not None:
                 payloads.append(payload)
@@ -205,6 +221,22 @@ class LwdCloudModelRunnerMixin(GPUModelRunner):
             # plane carries the sampled token ids to the edge instead.
             self._lwd_pending_down_payload = None
             return super().sample(hidden_states, input_batch, grammar_output)
+        # #region debug-point E:v2-down-collect-start
+        perf_seqno = 0
+        perf_sample = False
+        if LWD_PERF_DEBUG:
+            connections = getattr(self.worker, "_lwd_connections", ())
+            next_seqnos = getattr(self.worker, "_lwd_down_next_seqno", {})
+            perf_seqno = max(
+                (next_seqnos.get(connection, 0) for connection in connections),
+                default=0,
+            )
+            perf_sample = (
+                bool(connections) and perf_seqno % LWD_PERF_LOG_INTERVAL == 0
+            )
+        if perf_sample:
+            perf_start_ns = time.perf_counter_ns()
+        # #endregion
         # Every TP rank collects the step's payloads: DOWN channel endpoints
         # rotate across the DP's ranks, so the sending rank is not always the
         # TP leader. The worker keeps only the connections this rank owns;
@@ -215,9 +247,17 @@ class LwdCloudModelRunnerMixin(GPUModelRunner):
         if num_draft is not None:
             num_draft = num_draft.copy()
         self.model_state.clear_lwd_sample_logits()
+        # #region debug-point E:v2-down-native-start
+        if perf_sample:
+            perf_native_start_ns = time.perf_counter_ns()
+        # #endregion
         sampler_output, num_sampled, num_rejected = super().sample(
             hidden_states, input_batch, grammar_output
         )
+        # #region debug-point E:v2-down-native-done
+        if perf_sample:
+            perf_native_done_ns = time.perf_counter_ns()
+        # #endregion
         logits = self.model_state.take_lwd_sample_logits()
         self._lwd_pending_down_payload = None
         if logits is not None:
@@ -235,6 +275,35 @@ class LwdCloudModelRunnerMixin(GPUModelRunner):
                 ),
                 input_batch,
             )
+        # #region debug-point E:v2-down-collect-report
+        if perf_sample:
+            perf_end_ns = time.perf_counter_ns()
+            payloads = self._lwd_pending_down_payload or []
+            lwd_perf_log(
+                "E",
+                "vllm.v1.worker.gpu.lwd.LwdCloudModelRunnerMixin.sample",
+                "V2 LWD native sample and DOWN collection",
+                event="v2_down_collect",
+                deployment="lwd",
+                runner_class=type(self).__name__,
+                rank=get_tp_group().rank,
+                seqno=perf_seqno,
+                sample_prepare_ms=(perf_native_start_ns - perf_start_ns) / 1e6,
+                native_sample_ms=(perf_native_done_ns - perf_native_start_ns) / 1e6,
+                down_collect_ms=(perf_end_ns - perf_native_done_ns) / 1e6,
+                total_ms=(perf_end_ns - perf_start_ns) / 1e6,
+                start_monotonic_ns=perf_start_ns,
+                req_ids=list(input_batch.req_ids),
+                req_count=len(input_batch.req_ids),
+                sample_hidden_rows=sample_hidden_states.shape[0],
+                logits_rows=logits.shape[0] if logits is not None else 0,
+                draft_tokens=int(num_draft.sum()) if num_draft is not None else 0,
+                payload_count=len(payloads),
+                connections=[str(payload.connection) for payload in payloads],
+                payload_rows=[payload.hidden.shape[0] for payload in payloads],
+                timing_semantics="host_submit_not_npu_kernel",
+            )
+        # #endregion
         return sampler_output, num_sampled, num_rejected
 
     def take_lwd_pending_down_payload(self) -> list[LwdDownPayload] | None:

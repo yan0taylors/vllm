@@ -7,11 +7,44 @@ level is controlled by VLLM_LWD_LOG_LEVEL instead of VLLM_LOGGING_LEVEL.
 Every message is prefixed with "[lwd] ".
 """
 
+import json
 import logging
 import sys
+import threading
+import time
+from typing import Any
 
 from vllm import envs
 from vllm.logging_utils import ColoredFormatter, NewLineFormatter
+
+# #region debug-point A:perf-log-sink
+LWD_PERF_DEBUG = envs.VLLM_ASCEND_LWD_PERF_DEBUG
+LWD_PERF_LOG_INTERVAL = envs.VLLM_ASCEND_LWD_PERF_LOG_INTERVAL
+LWD_PERF_RUN_ID = envs.VLLM_ASCEND_LWD_PERF_RUN_ID
+
+
+def lwd_perf_log(
+    hypothesis_id: str, location: str, message: str, **data: Any
+) -> None:
+    """Emit one sampled event through vLLM's existing local log sink."""
+    from vllm.logger import logger
+
+    event = {
+        "schemaVersion": "v2-perf-v1",
+        "sessionId": "hccl-decode-regression",
+        "runId": LWD_PERF_RUN_ID,
+        "hypothesisId": hypothesis_id,
+        "location": location,
+        "msg": f"[DEBUG] {message}",
+        "data": data,
+        "ts": time.time_ns() // 1_000_000,
+        "monotonic_ns": time.perf_counter_ns(),
+        "thread": threading.current_thread().name,
+    }
+    logger.info(json.dumps(event, default=str, separators=(",", ":")))
+
+
+# #endregion
 
 _FORMAT = (
     f"{envs.VLLM_LOGGING_PREFIX}%(levelname)s %(asctime)s "

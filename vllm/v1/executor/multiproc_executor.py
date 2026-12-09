@@ -44,6 +44,11 @@ from vllm.distributed.parallel_state import (
 )
 from vllm.envs import enable_envs_cache
 from vllm.logger import configure_logging, init_logger
+from vllm.lwd_logger import (
+    LWD_PERF_DEBUG,
+    LWD_PERF_LOG_INTERVAL,
+    lwd_perf_log,
+)
 from vllm.platforms import current_platform
 from vllm.tracing import instrument, maybe_init_worker_tracer
 from vllm.utils import numa_utils
@@ -1104,14 +1109,33 @@ class WorkerProc:
             if isinstance(output, AsyncModelRunnerOutput)
             else output
         )
+        # #region debug-point D:v2-output-start
+        perf_v2 = LWD_PERF_DEBUG and getattr(inner, "_lwd_perf_runner_v2", False)
+        if perf_v2:
+            delattr(inner, "_lwd_perf_runner_v2")
+        carriers = getattr(inner, "lwd_down_carriers", None)
+        perf_sample = bool(
+            perf_v2
+            and carriers
+            and any(
+                len(carrier) == 6 and carrier[4] % LWD_PERF_LOG_INTERVAL == 0
+                for carrier in carriers
+            )
+        )
+        if perf_sample:
+            perf_start_ns = time.perf_counter_ns()
+        # #endregion
         ready_events = getattr(inner, "lwd_meta_ready_events", None)
         if ready_events is not None:
             delattr(inner, "lwd_meta_ready_events")
-        carriers = getattr(inner, "lwd_down_carriers", None)
         if carriers:
             inner.lwd_down_carriers = self._lwd_harvest_connection_carriers(
-                carriers, ready_events
+                carriers, ready_events, perf_sample=perf_sample
             )
+        # #region debug-point D:v2-output-harvest
+        if perf_sample:
+            perf_harvest_done_ns = time.perf_counter_ns()
+        # #endregion
 
         if isinstance(output, AsyncModelRunnerOutput):
             try:
@@ -1127,6 +1151,10 @@ class WorkerProc:
                 else:
                     output = e
 
+        # #region debug-point E:v2-output-ready
+        if perf_sample:
+            perf_output_ready_ns = time.perf_counter_ns()
+        # #endregion
         if isinstance(output, ExceptionWithKVConnectorOutput):
             result: tuple[WorkerProc.ResponseStatus, Any] = (
                 WorkerProc.ResponseStatus.FAILURE_WITH_KV_OUTPUT,
@@ -1138,9 +1166,36 @@ class WorkerProc:
             result = (WorkerProc.ResponseStatus.SUCCESS, output)
         if (response_mq := self.worker_response_mq) is not None:
             response_mq.enqueue(result)
+        # #region debug-point E:v2-output-report
+        if perf_sample:
+            perf_end_ns = time.perf_counter_ns()
+            lwd_perf_log(
+                "E",
+                "vllm.v1.executor.multiproc_executor.WorkerProc.enqueue_output",
+                "V2 worker output host timeline",
+                event="v2_worker_output",
+                deployment="lwd",
+                rank=self.rank,
+                down_harvest_ms=(perf_harvest_done_ns - perf_start_ns) / 1e6,
+                async_wait_and_convert_ms=(
+                    perf_output_ready_ns - perf_harvest_done_ns
+                )
+                / 1e6,
+                response_enqueue_ms=(perf_end_ns - perf_output_ready_ns) / 1e6,
+                total_ms=(perf_end_ns - perf_start_ns) / 1e6,
+                start_monotonic_ns=perf_start_ns,
+                carrier_count=len(carriers),
+                seqnos=[carrier[4] for carrier in carriers if len(carrier) == 6],
+                connections=[
+                    str(carrier[5]) for carrier in carriers if len(carrier) == 6
+                ],
+                failed=isinstance(output, Exception),
+                timing_semantics="v2_host_wait_and_convert",
+            )
+        # #endregion
 
     def _lwd_harvest_connection_carriers(
-        self, carriers: Any, ready_events: Any
+        self, carriers: Any, ready_events: Any, perf_sample: bool = False
     ) -> list:
         """Harvest all device-side DOWN carriers behind one host synchronization.
 
@@ -1148,6 +1203,10 @@ class WorkerProc:
         are submitted sequentially on one harvest stream, and the final event
         covers every copy in this output generation.
         """
+        # #region debug-point D:v2-harvest-start
+        if perf_sample:
+            perf_start_ns = time.perf_counter_ns()
+        # #endregion
         harvested: list[Any] = []
         copies: list[tuple] = []
         for carrier in carriers:
@@ -1191,6 +1250,10 @@ class WorkerProc:
         if not copies:
             return harvested
 
+        # #region debug-point D:v2-harvest-prepare
+        if perf_sample:
+            perf_prepare_done_ns = time.perf_counter_ns()
+        # #endregion
         stream = getattr(self, "_lwd_harvest_stream", None)
         if stream is None:
             stream = self._lwd_harvest_stream = torch.npu.Stream()
@@ -1200,7 +1263,15 @@ class WorkerProc:
                 buf[: meta_dev.numel()].copy_(meta_dev, non_blocking=True)
             done = torch.npu.Event()
             done.record()
+        # #region debug-point D:v2-harvest-submit
+        if perf_sample:
+            perf_submit_done_ns = time.perf_counter_ns()
+        # #endregion
         done.synchronize()
+        # #region debug-point D:v2-harvest-sync
+        if perf_sample:
+            perf_sync_done_ns = time.perf_counter_ns()
+        # #endregion
 
         for (
             output_index,
@@ -1225,6 +1296,36 @@ class WorkerProc:
                 seqno,
                 connection,
             )
+        # #region debug-point D:v2-harvest-report
+        if perf_sample:
+            perf_end_ns = time.perf_counter_ns()
+            lwd_perf_log(
+                "D",
+                (
+                    "vllm.v1.executor.multiproc_executor.WorkerProc."
+                    "_lwd_harvest_connection_carriers"
+                ),
+                "V2 DOWN metadata harvest host timeline",
+                event="v2_down_harvest",
+                deployment="lwd",
+                rank=self.rank,
+                seqnos=[copy[6] for copy in copies],
+                connections=[str(copy[7]) for copy in copies],
+                req_ids=[list(copy[4]) for copy in copies],
+                copy_count=len(copies),
+                meta_elements=sum(copy[2].numel() for copy in copies),
+                prepare_ms=(perf_prepare_done_ns - perf_start_ns) / 1e6,
+                ready_wait_and_d2h_submit_ms=(
+                    perf_submit_done_ns - perf_prepare_done_ns
+                )
+                / 1e6,
+                done_sync_ms=(perf_sync_done_ns - perf_submit_done_ns) / 1e6,
+                host_pack_ms=(perf_end_ns - perf_sync_done_ns) / 1e6,
+                total_ms=(perf_end_ns - perf_start_ns) / 1e6,
+                start_monotonic_ns=perf_start_ns,
+                timing_semantics="v2_existing_done_sync_no_new_npu_sync",
+            )
+        # #endregion
         return harvested
 
     def handle_output(self, output: Any):

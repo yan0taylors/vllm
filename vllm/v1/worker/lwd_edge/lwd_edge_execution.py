@@ -22,7 +22,12 @@ from vllm.distributed.lwd.lwd_types import (
     LwdTransferRequest,
     connection_from,
 )
-from vllm.lwd_logger import lwd_logger
+from vllm.lwd_logger import (
+    LWD_PERF_DEBUG,
+    LWD_PERF_LOG_INTERVAL,
+    lwd_logger,
+    lwd_perf_log,
+)
 from vllm.model_executor.model_loader.default_loader import DefaultModelLoader
 from vllm.utils.torch_utils import PIN_MEMORY
 from vllm.v1.core.sched.output import LwdEmbedBatch, LwdUnembedBatch
@@ -519,6 +524,37 @@ class LwdEdgeExecutionMixin:
             (_t_sel - _t0) * 1000,
             len(batch_meta.req_ids),
         )
+        # #region debug-point B:edge-unembed-report
+        if (
+            LWD_PERF_DEBUG
+            and self.runner_kind == "v2"
+            and seqno % LWD_PERF_LOG_INTERVAL == 0
+        ):
+            lwd_perf_log(
+                "B",
+                "vllm.v1.worker.lwd_edge.LwdEdgeExecutionMixin.execute_lwd_unembed",
+                "edge DOWN receive and UNEMBED host timeline",
+                event="v2_edge_unembed",
+                deployment="lwd",
+                connection=connection,
+                seqno=seqno,
+                req_ids=list(batch_meta.req_ids),
+                req_count=len(batch_meta.req_ids),
+                post_recv_ms=(_t_post - _t0) * 1000,
+                receive_wait_ms=(_t_tensor - _t_post) * 1000,
+                lm_head_launch_ms=(_t_lm - _t_tensor) * 1000,
+                select_and_d2h_ms=(_t_sel - _t_lm) * 1000,
+                total_ms=(_t_sel - _t0) * 1000,
+                start_monotonic_ns=int(_t0 * 1e9),
+                hidden_numel=tensor.numel(),
+                logits_rows=logits.shape[0],
+                vocab_size=logits.shape[-1],
+                accepted_per_req=list(batch_meta.num_accept_tokens),
+                timing_semantics=(
+                    "host_phases; select.tolist sync absorbs outstanding NPU work"
+                ),
+            )
+        # #endregion
         output = self._lwd_watermarked_output()
         output.req_ids = batch_meta.req_ids
         output.req_id_to_index = {
