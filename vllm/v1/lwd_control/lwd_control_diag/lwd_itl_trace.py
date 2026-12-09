@@ -20,12 +20,20 @@ Marks land in one object per engine thread from three places:
 Exactly one line is logged per step, at the end of the post-step hook. It goes
 through ``lwd_logger``: set ``VLLM_LWD_LOG_LEVEL=info`` to see it, otherwise the
 line is not even formatted.
+
+The engine side cannot see inside the worker process, so the MRV2 runner keeps a
+second object of the same shape, :class:`LwdStepPhases`, and the worker logs it
+as its own line. That line covers the host work of one step: request
+bookkeeping, embedding injection, the model call, and the sampler.
 """
 
 from __future__ import annotations
 
+import functools
 import logging
 import time
+from collections.abc import Callable
+from typing import Any, TypeVar
 
 from vllm.lwd_logger import lwd_logger
 
@@ -127,3 +135,114 @@ class LwdItlTrace:
             self.steps,
             " ".join(fields),
         )
+
+
+# Field order of a worker-side step line: the container first, then the parts
+# LWD adds, then the sampler.
+_PHASE_ORDER: tuple[str, ...] = (
+    "worker",
+    "update_requests",
+    "embeds",
+    "forward",
+    "sample_tokens",
+    "sample",
+)
+
+
+class LwdStepPhases:
+    """Phase durations of one runner step, inside the worker process.
+
+    The runner, its model state and the model wrapper share one thread, so
+    plain stamps are enough. The worker resets the object at the start of
+    ``execute_model`` and logs the line when ``sample_tokens`` returns.
+
+    Phases:
+
+    - ``worker``: the whole ``execute_model`` call (bookkeeping + input
+      preparation + embeddings + the model call);
+    - ``update_requests``: per-step request and connection bookkeeping;
+    - ``embeds``: ``prepare_inputs_embeds`` (local embed, device copy, prompt
+      window staging);
+    - ``forward``: the model call itself (one graph launch in graph mode);
+    - ``sample_tokens``: the sampler call: logits, sampling, DOWN payload;
+    - ``sample``: the LWD ``sample`` override inside ``sample_tokens``.
+    """
+
+    def __init__(self) -> None:
+        self.steps = 0
+        self._ms: dict[str, float] = {}
+        self._info: dict[str, object] = {}
+
+    def begin(self) -> None:
+        """Start a step: drop the previous step's phases."""
+        self._ms = {}
+        self._info = {}
+        self.steps += 1
+
+    @staticmethod
+    def stamp() -> float:
+        return time.monotonic()
+
+    def lap(self, name: str, started: float) -> None:
+        """Add the time since ``started`` to phase ``name``."""
+        spent = (time.monotonic() - started) * 1000.0
+        self._ms[name] = self._ms.get(name, 0.0) + spent
+
+    def note(self, name: str, value: object) -> None:
+        """Attach a count or flag to the current step's line."""
+        self._info[name] = value
+
+    def emit(self, owner: str) -> None:
+        """Log one line for the current step."""
+        if not lwd_logger.isEnabledFor(logging.INFO):
+            return
+        fields = [f"{name}={self._ms[name]:.3f}" for name in _PHASE_ORDER if name in self._ms]
+        for name in sorted(self._ms.keys() - set(_PHASE_ORDER)):
+            fields.append(f"{name}={self._ms[name]:.3f}")
+        # Whatever the container holds that the named phases do not: the native
+        # input preparation, kept as one number.
+        worker = self._ms.get("worker")
+        if worker is not None:
+            known = sum(
+                self._ms.get(name, 0.0)
+                for name in ("update_requests", "embeds", "forward")
+            )
+            fields.append(f"prepare_other={max(worker - known, 0.0):.3f}")
+        for name in sorted(self._info):
+            fields.append(f"{name}={self._info[name]}")
+        lwd_logger.info(
+            "%s owner=%s step=%d %s",
+            LWD_ITL_TAG,
+            owner,
+            self.steps,
+            " ".join(fields),
+        )
+
+
+_Method = TypeVar("_Method", bound=Callable[..., Any])
+
+
+def lwd_step_phase(name: str) -> Callable[[_Method], _Method]:
+    """Time one method into the ``lwd_itl`` phases of its host object.
+
+    The host object must expose ``lwd_itl``; the MRV2 runner and its model
+    state do. Without it the wrapper is a no-op, so the same class definition
+    still serves a runner that never initializes the LWD state.
+    """
+
+    def wrap(fn: _Method) -> _Method:
+        @functools.wraps(fn)
+        def timed(self: Any, *args: Any, **kwargs: Any) -> Any:
+            phases = getattr(self, "lwd_itl", None)
+            if phases is None:
+                return fn(self, *args, **kwargs)
+            started = phases.stamp()
+            try:
+                return fn(self, *args, **kwargs)
+            finally:
+                phases.lap(name, started)
+
+        return timed  # type: ignore[return-value]
+
+    return wrap
+

@@ -12,6 +12,7 @@ from vllm.distributed.parallel_state import get_tp_group
 from vllm.v1.core.sched.output import GrammarOutput, SchedulerOutput
 from vllm.v1.lwd_control.lwd_comm.lwd_id_adapter import parse_edge_id
 from vllm.v1.lwd_control.lwd_control_diag.lwd_control_diag import LwdControlDiag
+from vllm.v1.lwd_control.lwd_control_diag.lwd_itl_trace import lwd_step_phase
 from vllm.v1.worker.gpu.input_batch import InputBatch
 from vllm.v1.worker.gpu.lwd.cloud_input import LwdCloudBatchView
 from vllm.v1.worker.gpu.lwd.down_payload import (
@@ -107,6 +108,9 @@ class LwdCloudModelRunnerMixin(GPUModelRunner):
         )
         self._install_lwd_penalties()
         self._install_lwd_model_wrapper()
+        # [itl-azy] The phases live on the model state (shared with the model
+        # wrapper); the runner methods timed below resolve them from here.
+        self.lwd_itl = self.model_state.lwd_itl
 
     def _install_lwd_penalties(self) -> None:
         if self.sampler is None:
@@ -140,6 +144,7 @@ class LwdCloudModelRunnerMixin(GPUModelRunner):
             )
         return candidates[0]
 
+    @lwd_step_phase("update_requests")
     def update_requests(self, scheduler_output: SchedulerOutput) -> None:
         super().update_requests(scheduler_output)
         cached = scheduler_output.scheduled_cached_reqs
@@ -194,6 +199,7 @@ class LwdCloudModelRunnerMixin(GPUModelRunner):
                 payloads.append(payload)
         return payloads
 
+    @lwd_step_phase("sample")
     def sample(
         self,
         hidden_states: torch.Tensor,
