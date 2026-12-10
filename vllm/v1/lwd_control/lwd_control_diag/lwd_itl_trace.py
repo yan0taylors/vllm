@@ -276,9 +276,9 @@ class LwdEmbedTrace:
         self._ms: dict[str, float] = {}
         self._info: dict[str, object] = {}
 
-    def reset(self) -> None:
-        """Start a new step; re-read the level so a runtime change is honored."""
-        self._enabled = lwd_logger.isEnabledFor(logging.INFO)
+    def reset(self, allow: bool = True) -> None:
+        """Start a new step; ``allow`` lets the caller keep one rank quiet."""
+        self._enabled = allow and lwd_logger.isEnabledFor(logging.INFO)
         self._ms = {}
         self._info = {}
 

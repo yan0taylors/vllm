@@ -85,8 +85,12 @@ class LwdCloudInputAssembler:
         self._embed_trace = LwdEmbedTrace()
 
     def begin_embed_trace(self) -> LwdEmbedTrace:
-        """Reset and return this step's embedding sub-phase record."""
-        self._embed_trace.reset()
+        """Reset this step's embedding record; log on TP rank 0 only.
+
+        The worker-side ``[itl-azy]`` line is also rank 0, so one
+        ``[embed-azy]`` line pairs with it and the other ranks stay quiet.
+        """
+        self._embed_trace.reset(allow=self._local_rank == 0)
         return self._embed_trace
 
     def bind_prompt_stage(
