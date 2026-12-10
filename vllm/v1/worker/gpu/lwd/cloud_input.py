@@ -88,17 +88,32 @@ class LwdCloudInputAssembler:
         self._embed_trace = LwdEmbedTrace()
         # [inj-azy] Sub-phase record of the window inject call inside it.
         self._inj_trace = LwdInjTrace()
+        # Cached "this is the TP leader" flag; see begin_embed_trace.
+        self._embed_log_ok: bool | None = None
 
     def begin_embed_trace(self) -> LwdEmbedTrace:
-        """Reset this step's embedding records; log on TP rank 0 only.
+        """Reset this step's embedding records; log on the TP leader only.
 
-        The worker-side ``[itl-azy]`` line is also rank 0, so one
+        The worker-side ``[itl-azy]`` line is also the TP leader, so one
         ``[embed-azy]`` line pairs with it and the other ranks stay quiet.
         """
-        allow = self._local_rank == 0
-        self._embed_trace.reset(allow=allow)
-        self._inj_trace.reset(allow=allow)
+        if self._embed_log_ok is None:
+            self._embed_log_ok = self._is_tp_leader()
+        self._embed_trace.reset(allow=self._embed_log_ok)
+        self._inj_trace.reset(allow=self._embed_log_ok)
         return self._embed_trace
+
+    @staticmethod
+    def _is_tp_leader() -> bool:
+        # ``_local_rank`` is the global rank, which need not be 0 on the cloud
+        # side. Gate by the TP-local rank so exactly one worker logs.
+        try:
+            from vllm.distributed.parallel_state import get_tp_group
+
+            return get_tp_group().rank_in_group == 0
+        except Exception:
+            # Single-process or CPU tests have no TP group; log from this rank.
+            return True
 
     def bind_prompt_stage(
         self,
