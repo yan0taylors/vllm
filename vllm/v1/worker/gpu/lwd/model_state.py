@@ -133,42 +133,44 @@ class LwdCloudModelStateMixin(DefaultModelState):
         plan = self.lwd_input_assembler.prompt_plan(view)
         trace.lap("plan", started)
         if plan:
-            # Prompt rows come from the remote window, which overwrites them in
-            # the staging step below. Embedding them locally would be wasted
-            # work and, with a vocab-parallel table, a large TP all-reduce, so
-            # embed only the rows the window does not cover.
-            decode_index = self.lwd_input_assembler.decode_row_index(
-                view, plan, num_tokens
-            )
-            if decode_index.numel():
+            # Prompt rows are replaced by the remote window; keep their local
+            # embedding input from carrying a real token id.
+            started = time.monotonic()
+            safe_input_ids = input_batch.input_ids[:num_tokens].clone()
+            for window in plan:
+                start = int(input_batch.query_start_loc_np[window.req_index])
+                safe_input_ids[start : start + window.rows] = 0
+            trace.lap("clone", started)
+            # [embed-azy] Drain prior device work first, so the sync after the
+            # embedding measures the embedding alone.
+            if trace.enabled and self.device.type != "cpu":
                 started = time.monotonic()
-                decode_embed = self.model.embed_input_ids(
-                    input_batch.input_ids[:num_tokens].index_select(0, decode_index)
-                )
-                trace.lap("embed", started)
-                # [embed-azy] Isolate the embedding's device time (its TP
-                # all-reduce included) from the H2D that follows.
-                if trace.enabled and self.device.type != "cpu":
-                    started = time.monotonic()
-                    torch.accelerator.synchronize()
-                    trace.lap("embed_sync", started)
+                torch.accelerator.synchronize()
+                trace.lap("embed_pre_sync", started)
+            started = time.monotonic()
+            input_embeddings = self.model.embed_input_ids(safe_input_ids)
+            trace.lap("embed", started)
+            if trace.enabled and self.device.type != "cpu":
                 started = time.monotonic()
-                self.remote_inputs_embeds.index_copy_(0, decode_index, decode_embed)
-                trace.lap("copy", started)
+                torch.accelerator.synchronize()
+                trace.lap("embed_sync", started)
         else:
+            if trace.enabled and self.device.type != "cpu":
+                started = time.monotonic()
+                torch.accelerator.synchronize()
+                trace.lap("embed_pre_sync", started)
             started = time.monotonic()
             input_embeddings = self.model.embed_input_ids(
                 input_batch.input_ids[:num_tokens]
             )
             trace.lap("embed", started)
-            # [embed-azy] Same split on the decode-only path.
             if trace.enabled and self.device.type != "cpu":
                 started = time.monotonic()
                 torch.accelerator.synchronize()
                 trace.lap("embed_sync", started)
-            started = time.monotonic()
-            self.remote_inputs_embeds[:num_tokens].copy_(input_embeddings)
-            trace.lap("copy", started)
+        started = time.monotonic()
+        self.remote_inputs_embeds[:num_tokens].copy_(input_embeddings)
+        trace.lap("copy", started)
         started = time.monotonic()
         self.lwd_input_assembler.stage_prompt_window(
             view,
