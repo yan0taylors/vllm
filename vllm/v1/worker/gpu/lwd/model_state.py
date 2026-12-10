@@ -141,33 +141,15 @@ class LwdCloudModelStateMixin(DefaultModelState):
                 start = int(input_batch.query_start_loc_np[window.req_index])
                 safe_input_ids[start : start + window.rows] = 0
             trace.lap("clone", started)
-            # [embed-azy] Drain prior device work first, so the sync after the
-            # embedding measures the embedding alone.
-            if trace.enabled and self.device.type != "cpu":
-                started = time.monotonic()
-                torch.accelerator.synchronize()
-                trace.lap("embed_pre_sync", started)
             started = time.monotonic()
             input_embeddings = self.model.embed_input_ids(safe_input_ids)
             trace.lap("embed", started)
-            if trace.enabled and self.device.type != "cpu":
-                started = time.monotonic()
-                torch.accelerator.synchronize()
-                trace.lap("embed_sync", started)
         else:
-            if trace.enabled and self.device.type != "cpu":
-                started = time.monotonic()
-                torch.accelerator.synchronize()
-                trace.lap("embed_pre_sync", started)
             started = time.monotonic()
             input_embeddings = self.model.embed_input_ids(
                 input_batch.input_ids[:num_tokens]
             )
             trace.lap("embed", started)
-            if trace.enabled and self.device.type != "cpu":
-                started = time.monotonic()
-                torch.accelerator.synchronize()
-                trace.lap("embed_sync", started)
         started = time.monotonic()
         self.remote_inputs_embeds[:num_tokens].copy_(input_embeddings)
         trace.lap("copy", started)

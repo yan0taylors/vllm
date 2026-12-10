@@ -246,9 +246,7 @@ _EMBED_ORDER: tuple[str, ...] = (
     "total",
     "plan",
     "clone",
-    "embed_pre_sync",
     "embed",
-    "embed_sync",
     "copy",
     "stage",
     "harvest",
@@ -265,8 +263,6 @@ INJ_TRACE_TAG = "[inj-azy]"
 _INJ_ORDER: tuple[str, ...] = (
     "total",
     "copy",
-    "drain",
-    "h2d_sync",
     "event",
     "extras",
     "hash_decode",
