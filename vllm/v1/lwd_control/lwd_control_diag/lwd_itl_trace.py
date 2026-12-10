@@ -264,6 +264,7 @@ _INJ_ORDER: tuple[str, ...] = (
     "total",
     "copy",
     "drain",
+    "h2d_sync",
     "event",
     "extras",
     "hash_decode",
