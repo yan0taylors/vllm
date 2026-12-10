@@ -257,6 +257,21 @@ _EMBED_ORDER: tuple[str, ...] = (
     "hash",
 )
 
+INJ_TRACE_TAG = "[inj-azy]"
+
+# Emit order of the window injection sub-phases.
+_INJ_ORDER: tuple[str, ...] = (
+    "total",
+    "copy",
+    "event",
+    "extras",
+    "hash_decode",
+    "hash_add",
+    "engram_decode",
+    "engram_add",
+    "write_hashes",
+)
+
 
 class LwdEmbedTrace:
     """Sub-phase timing of one step's embedding injection (LWD cloud only).
@@ -271,7 +286,13 @@ class LwdEmbedTrace:
     ``[embed-azy]`` line and does nothing unless ``VLLM_LWD_LOG_LEVEL=info``.
     """
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        tag: str = EMBED_TRACE_TAG,
+        order: tuple[str, ...] = _EMBED_ORDER,
+    ) -> None:
+        self._tag = tag
+        self._order = order
         self._enabled = False
         self._ms: dict[str, float] = {}
         self._info: dict[str, object] = {}
@@ -298,13 +319,25 @@ class LwdEmbedTrace:
             return
         fields = [
             f"{name}={self._ms[name]:.3f}"
-            for name in _EMBED_ORDER
+            for name in self._order
             if name in self._ms
         ]
-        rest = self._ms.keys() - set(_EMBED_ORDER)
+        rest = self._ms.keys() - set(self._order)
         fields.extend(f"{name}={self._ms[name]:.3f}" for name in sorted(rest))
         fields.extend(f"{name}={self._info[name]}" for name in sorted(self._info))
-        lwd_logger.info("%s %s", EMBED_TRACE_TAG, " ".join(fields))
+        lwd_logger.info("%s %s", self._tag, " ".join(fields))
+
+
+class LwdInjTrace(LwdEmbedTrace):
+    """Sub-phase timing of one step's window injection (LWD cloud only).
+
+    ``inject`` in :class:`LwdEmbedTrace` is one number. This record splits it
+    into the window row copy, the buffer event bookkeeping, and the hash/Engram
+    handling of the tail segments, so the heavy part of a prefill step shows.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(tag=INJ_TRACE_TAG, order=_INJ_ORDER)
 
 
 _Method = TypeVar("_Method", bound=Callable[..., Any])

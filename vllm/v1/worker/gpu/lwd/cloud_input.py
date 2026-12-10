@@ -9,7 +9,10 @@ import numpy as np
 import torch
 
 from vllm.config.lwd import LwdConnectionId
-from vllm.v1.lwd_control.lwd_control_diag.lwd_itl_trace import LwdEmbedTrace
+from vllm.v1.lwd_control.lwd_control_diag.lwd_itl_trace import (
+    LwdEmbedTrace,
+    LwdInjTrace,
+)
 
 
 class LwdCloudBatchView(NamedTuple):
@@ -83,14 +86,18 @@ class LwdCloudInputAssembler:
         self._lookahead_rows: set[int] = set()
         # [embed-azy] Sub-phase record of one step's embedding injection.
         self._embed_trace = LwdEmbedTrace()
+        # [inj-azy] Sub-phase record of the window inject call inside it.
+        self._inj_trace = LwdInjTrace()
 
     def begin_embed_trace(self) -> LwdEmbedTrace:
-        """Reset this step's embedding record; log on TP rank 0 only.
+        """Reset this step's embedding records; log on TP rank 0 only.
 
         The worker-side ``[itl-azy]`` line is also rank 0, so one
         ``[embed-azy]`` line pairs with it and the other ranks stay quiet.
         """
-        self._embed_trace.reset(allow=self._local_rank == 0)
+        allow = self._local_rank == 0
+        self._embed_trace.reset(allow=allow)
+        self._inj_trace.reset(allow=allow)
         return self._embed_trace
 
     def bind_prompt_stage(
@@ -158,6 +165,8 @@ class LwdCloudInputAssembler:
             started = time.monotonic()
             self._inject_window(staged, view, inputs_embeds)
             self._embed_trace.lap("inject", started)
+            self._inj_trace.lap("total", started)
+        self._inj_trace.emit()
 
     def prompt_plan(self, view: LwdCloudBatchView) -> list[LwdPromptWindow]:
         """Prompt rows this step takes from the remote window, per request."""
@@ -325,6 +334,9 @@ class LwdCloudInputAssembler:
         view: LwdCloudBatchView,
         inputs_embeds: torch.Tensor,
     ) -> None:
+        # [inj-azy] Split one window injection into the row copy, the buffer
+        # event bookkeeping, and the hash/Engram handling of the tail segments.
+        started = time.monotonic()
         total_rows = sum(window.rows for window in staged.plan)
         embeds = staged.device_payload[: total_rows * self.hidden_size].view(
             -1, self.hidden_size
@@ -336,13 +348,19 @@ class LwdCloudInputAssembler:
                 embeds[row : row + window.rows], non_blocking=True
             )
             row += window.rows
+        self._inj_trace.lap("copy", started)
+        started = time.monotonic()
         if staged.window_index is not None:
             used_event = torch.cuda.Event()
             used_event.record()
             self._window_used_events[staged.window_index] = used_event
         else:
             staged.device_payload.record_stream(torch.cuda.current_stream())
+        self._inj_trace.lap("event", started)
+        started = time.monotonic()
         self._inject_window_extras(staged, view)
+        self._inj_trace.lap("extras", started)
+        self._inj_trace.note("rows", total_rows)
 
     def _inject_window_extras(
         self,
