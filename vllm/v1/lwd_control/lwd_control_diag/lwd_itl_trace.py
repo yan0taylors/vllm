@@ -247,6 +247,7 @@ _EMBED_ORDER: tuple[str, ...] = (
     "plan",
     "clone",
     "embed",
+    "embed_sync",
     "copy",
     "stage",
     "harvest",

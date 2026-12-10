@@ -146,6 +146,12 @@ class LwdCloudModelStateMixin(DefaultModelState):
                     input_batch.input_ids[:num_tokens].index_select(0, decode_index)
                 )
                 trace.lap("embed", started)
+                # [embed-azy] Isolate the embedding's device time (its TP
+                # all-reduce included) from the H2D that follows.
+                if trace.enabled and self.device.type != "cpu":
+                    started = time.monotonic()
+                    torch.accelerator.synchronize()
+                    trace.lap("embed_sync", started)
                 started = time.monotonic()
                 self.remote_inputs_embeds.index_copy_(0, decode_index, decode_embed)
                 trace.lap("copy", started)
@@ -155,6 +161,11 @@ class LwdCloudModelStateMixin(DefaultModelState):
                 input_batch.input_ids[:num_tokens]
             )
             trace.lap("embed", started)
+            # [embed-azy] Same split on the decode-only path.
+            if trace.enabled and self.device.type != "cpu":
+                started = time.monotonic()
+                torch.accelerator.synchronize()
+                trace.lap("embed_sync", started)
             started = time.monotonic()
             self.remote_inputs_embeds[:num_tokens].copy_(input_embeddings)
             trace.lap("copy", started)
