@@ -349,6 +349,13 @@ class LwdCloudInputAssembler:
             )
             row += window.rows
         self._inj_trace.lap("copy", started)
+        # [inj-azy] Drain the async window capture (the side-stream H2D plus the
+        # broadcast) before the extras, so ``drain`` isolates the device-side
+        # wait and ``extras`` the CPU-side bookkeeping that follows.
+        if self._inj_trace.enabled and self.device.type != "cpu":
+            started = time.monotonic()
+            torch.accelerator.synchronize()
+            self._inj_trace.lap("drain", started)
         started = time.monotonic()
         if staged.window_index is not None:
             used_event = torch.cuda.Event()

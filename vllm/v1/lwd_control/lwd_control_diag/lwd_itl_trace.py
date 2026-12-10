@@ -263,6 +263,7 @@ INJ_TRACE_TAG = "[inj-azy]"
 _INJ_ORDER: tuple[str, ...] = (
     "total",
     "copy",
+    "drain",
     "event",
     "extras",
     "hash_decode",
@@ -313,6 +314,10 @@ class LwdEmbedTrace:
     def note(self, name: str, value: object) -> None:
         if self._enabled:
             self._info[name] = value
+
+    @property
+    def enabled(self) -> bool:
+        return self._enabled
 
     def emit(self) -> None:
         if not self._enabled or not self._ms:
