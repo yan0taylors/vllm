@@ -197,6 +197,26 @@ class LwdCloudInputAssembler:
                 plan.append(LwdPromptWindow(req_id, index, start, rows))
         return plan
 
+    def decode_row_index(
+        self,
+        view: LwdCloudBatchView,
+        plan: list[LwdPromptWindow],
+        num_tokens: int,
+    ) -> torch.Tensor:
+        """Device rows of this step that the remote window does not cover.
+
+        Prompt rows are overwritten by :meth:`stage_prompt_window`, so only the
+        rest need a local embedding. The index is derived from the shared
+        scheduler output, so every TP rank builds the same one: a
+        vocab-parallel embedding all-reduce requires that.
+        """
+        covered = np.zeros(num_tokens, dtype=bool)
+        for window in plan:
+            start = int(view.query_start_loc_np[window.req_index])
+            covered[start : start + window.rows] = True
+        index = np.flatnonzero(~covered)
+        return torch.from_numpy(index).to(self.device)
+
     def _harvest_window(
         self,
         plan: list[LwdPromptWindow],
