@@ -239,6 +239,74 @@ class LwdStepPhases:
         )
 
 
+EMBED_TRACE_TAG = "[embed-azy]"
+
+# Emit order of the embedding sub-phases: containers first, then their parts.
+_EMBED_ORDER: tuple[str, ...] = (
+    "total",
+    "plan",
+    "clone",
+    "embed",
+    "copy",
+    "stage",
+    "harvest",
+    "h2d",
+    "broadcast",
+    "lookahead",
+    "inject",
+    "hash",
+)
+
+
+class LwdEmbedTrace:
+    """Sub-phase timing of one step's embedding injection (LWD cloud only).
+
+    ``LwdStepPhases`` reports ``embeds`` as a single number. This record splits
+    that number so a slow prefill step can be attributed: prompt planning, the
+    local embedding lookup, the device copies, and inside the prompt window
+    staging the H2D copy, the TP broadcast and the look-ahead broadcast.
+
+    One record is reused per step, owned by the input assembler and reset each
+    time the model state enters ``prepare_inputs_embeds``. It logs a single
+    ``[embed-azy]`` line and does nothing unless ``VLLM_LWD_LOG_LEVEL=info``.
+    """
+
+    def __init__(self) -> None:
+        self._enabled = False
+        self._ms: dict[str, float] = {}
+        self._info: dict[str, object] = {}
+
+    def reset(self) -> None:
+        """Start a new step; re-read the level so a runtime change is honored."""
+        self._enabled = lwd_logger.isEnabledFor(logging.INFO)
+        self._ms = {}
+        self._info = {}
+
+    def lap(self, name: str, started: float) -> None:
+        """Add the time since ``started`` to phase ``name``."""
+        if not self._enabled:
+            return
+        spent = (time.monotonic() - started) * 1000.0
+        self._ms[name] = self._ms.get(name, 0.0) + spent
+
+    def note(self, name: str, value: object) -> None:
+        if self._enabled:
+            self._info[name] = value
+
+    def emit(self) -> None:
+        if not self._enabled or not self._ms:
+            return
+        fields = [
+            f"{name}={self._ms[name]:.3f}"
+            for name in _EMBED_ORDER
+            if name in self._ms
+        ]
+        rest = self._ms.keys() - set(_EMBED_ORDER)
+        fields.extend(f"{name}={self._ms[name]:.3f}" for name in sorted(rest))
+        fields.extend(f"{name}={self._info[name]}" for name in sorted(self._info))
+        lwd_logger.info("%s %s", EMBED_TRACE_TAG, " ".join(fields))
+
+
 _Method = TypeVar("_Method", bound=Callable[..., Any])
 
 

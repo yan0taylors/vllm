@@ -2,6 +2,7 @@
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 
 
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -122,22 +123,37 @@ class LwdCloudModelStateMixin(DefaultModelState):
             prompt_len_np=prompt_len_np,
             query_start_loc_np=input_batch.query_start_loc_np,
         )
+        # [embed-azy] Split the ``embeds`` phase into its parts. The record is a
+        # no-op unless ``VLLM_LWD_LOG_LEVEL=info``.
+        trace = self.lwd_input_assembler.begin_embed_trace()
+        step_started = time.monotonic()
         # The plan is built once and reused by the staging step below. A decode
         # step has no prompt rows, so it embeds the ids it already holds.
+        started = time.monotonic()
         plan = self.lwd_input_assembler.prompt_plan(view)
+        trace.lap("plan", started)
         if plan:
             # Prompt rows are replaced by the remote window; keep their local
             # embedding input from carrying a real token id.
+            started = time.monotonic()
             safe_input_ids = input_batch.input_ids[:num_tokens].clone()
             for window in plan:
                 start = int(input_batch.query_start_loc_np[window.req_index])
                 safe_input_ids[start : start + window.rows] = 0
+            trace.lap("clone", started)
+            started = time.monotonic()
             input_embeddings = self.model.embed_input_ids(safe_input_ids)
+            trace.lap("embed", started)
         else:
+            started = time.monotonic()
             input_embeddings = self.model.embed_input_ids(
                 input_batch.input_ids[:num_tokens]
             )
+            trace.lap("embed", started)
+        started = time.monotonic()
         self.remote_inputs_embeds[:num_tokens].copy_(input_embeddings)
+        trace.lap("copy", started)
+        started = time.monotonic()
         self.lwd_input_assembler.stage_prompt_window(
             view,
             self.remote_inputs_embeds,
@@ -145,6 +161,16 @@ class LwdCloudModelStateMixin(DefaultModelState):
             input_batch.input_ids[:num_tokens],
             plan=plan,
         )
+        trace.lap("stage", started)
+        # Only a step that takes prompt rows has a window to attribute; emit
+        # there so a decode-only steady state does not add a line per step.
+        if plan:
+            trace.note("reqs", len(view.req_ids))
+            trace.note("tokens", num_tokens)
+            trace.note("plan_reqs", len(plan))
+            trace.note("plan_rows", sum(window.rows for window in plan))
+            trace.lap("total", step_started)
+            trace.emit()
         return self.remote_inputs_embeds[: input_batch.num_tokens_after_padding]
 
     def capture_sample_logits(self, logits: torch.Tensor) -> None:

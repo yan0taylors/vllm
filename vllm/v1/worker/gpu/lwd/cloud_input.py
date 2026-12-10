@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 
+import time
 from collections.abc import Callable
 from typing import NamedTuple, Protocol
 
@@ -8,6 +9,7 @@ import numpy as np
 import torch
 
 from vllm.config.lwd import LwdConnectionId
+from vllm.v1.lwd_control.lwd_control_diag.lwd_itl_trace import LwdEmbedTrace
 
 
 class LwdCloudBatchView(NamedTuple):
@@ -79,6 +81,13 @@ class LwdCloudInputAssembler:
         # Req-state rows the previous step's lookahead copy wrote. They are the
         # only rows that can go stale, so a decode step clears none of them.
         self._lookahead_rows: set[int] = set()
+        # [embed-azy] Sub-phase record of one step's embedding injection.
+        self._embed_trace = LwdEmbedTrace()
+
+    def begin_embed_trace(self) -> LwdEmbedTrace:
+        """Reset and return this step's embedding sub-phase record."""
+        self._embed_trace.reset()
+        return self._embed_trace
 
     def bind_prompt_stage(
         self,
@@ -131,11 +140,20 @@ class LwdCloudInputAssembler:
         for window in plan:
             connection = self._request_connection(window.req_id)
             grouped.setdefault(connection, []).append(window)
+        self._embed_trace.note("conns", len(grouped))
         for connection in sorted(grouped):
             plan = grouped[connection]
+            # [embed-azy] Split the window staging so a slow prefill step can be
+            # attributed to the H2D copy, the TP broadcast, or the write-back.
+            started = time.monotonic()
             staged = self._harvest_window(plan, next_prompt_embeds, view, connection)
+            self._embed_trace.lap("harvest", started)
+            started = time.monotonic()
             self._broadcast_lookahead(plan, next_prompt_embeds, view, connection)
+            self._embed_trace.lap("lookahead", started)
+            started = time.monotonic()
             self._inject_window(staged, view, inputs_embeds)
+            self._embed_trace.lap("inject", started)
 
     def prompt_plan(self, view: LwdCloudBatchView) -> list[LwdPromptWindow]:
         """Prompt rows this step takes from the remote window, per request."""
