@@ -33,6 +33,11 @@ import time
 
 _LWD_ENV_PREFIX = "VLLM_ASCEND_LWD_"
 
+# DOWN-TOKENID bypass: ship only per-request accepted token ids on c2e
+# (no DOWN hidden tensor), and let the edge deliver them without the
+# lm_head reconstruction. Read on the spot, strictly == "1".
+_DOWN_TOKENID_ENV = "VLLM_LWD_DOWN_TOKENID"
+
 # Periodic log interval for the spec acceptance rate (counters are
 # resident, logged periodically)
 _SPEC_LOG_INTERVAL_S = 10.0
@@ -85,20 +90,32 @@ class LwdControlDiag:
     # Switches (read on the spot at each call site, strictly == "1")     #
     # ------------------------------------------------------------------ #
     @staticmethod
+    def down_tokenid_enabled() -> bool:
+        """DOWN-TOKENID switch: the cloud still samples (token ids flow into
+        EngineCoreOutputs) but does not collect or ship the DOWN hidden
+        tensor; c2e carries the accepted ids and the edge delivers them
+        without the lm_head reconstruction."""
+        return os.getenv(_DOWN_TOKENID_ENV) == "1"
+
+    @staticmethod
     def token_passthrough_enabled() -> bool:
         """Cloud-side master switch of the diagnostic bypass: True when
         either SKIP_SAMPLE (edge skips sampling) / DISABLE_DOWN (full
-        passthrough) is on."""
+        passthrough) / DOWN-TOKENID is on."""
         return (
             os.getenv(_LWD_ENV_PREFIX + "EDGE_SKIP_SAMPLE") == "1"
             or os.getenv(_LWD_ENV_PREFIX + "DISABLE_DOWN") == "1"
+            or LwdControlDiag.down_tokenid_enabled()
         )
 
     @staticmethod
     def disable_down_enabled() -> bool:
-        """DISABLE_DOWN diagnostic switch: the cloud does not collect /
+        """DISABLE_DOWN / DOWN-TOKENID switch: the cloud does not collect /
         sends no DOWN; the edge delivers via passthrough."""
-        return os.getenv(_LWD_ENV_PREFIX + "DISABLE_DOWN") == "1"
+        return (
+            os.getenv(_LWD_ENV_PREFIX + "DISABLE_DOWN") == "1"
+            or LwdControlDiag.down_tokenid_enabled()
+        )
 
     # ------------------------------------------------------------------ #
     # Debug instrumentation forwarding (sole lwd_debug import point)     #

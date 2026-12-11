@@ -11,6 +11,7 @@ from vllm.config.lwd import LwdConnectionId
 from vllm.distributed.parallel_state import get_tp_group
 from vllm.v1.core.sched.output import GrammarOutput, SchedulerOutput
 from vllm.v1.lwd_control.lwd_comm.lwd_id_adapter import parse_edge_id
+from vllm.v1.lwd_control.lwd_control_diag import LwdControlDiag
 from vllm.v1.worker.gpu.input_batch import InputBatch
 from vllm.v1.worker.gpu.lwd.cloud_input import LwdCloudBatchView
 from vllm.v1.worker.gpu.lwd.down_payload import (
@@ -203,17 +204,23 @@ class LwdCloudModelRunnerMixin(GPUModelRunner):
         # rotate across the DP's ranks, so the sending rank is not always the
         # TP leader. The worker keeps only the connections this rank owns;
         # the leader's copy still feeds the C2E carriers through the executor.
+        self.model_state.clear_lwd_sample_logits()
+        sampler_output, num_sampled, num_rejected = super().sample(
+            hidden_states, input_batch, grammar_output
+        )
+        self._lwd_pending_down_payload = None
+        if LwdControlDiag.token_passthrough_enabled():
+            # DOWN-TOKENID / DISABLE_DOWN bypass: the cloud still samples (the
+            # accepted ids flow into EngineCoreOutputs), but it does not
+            # package or ship the DOWN hidden tensor. c2e carries the ids and
+            # the edge delivers them without the lm_head reconstruction.
+            return sampler_output, num_sampled, num_rejected
         sample_hidden_states = hidden_states[input_batch.logits_indices]
         valid_rows = input_batch.idx_mapping_np >= 0
         num_draft = input_batch.num_draft_tokens_per_req
         if num_draft is not None:
             num_draft = num_draft.copy()
-        self.model_state.clear_lwd_sample_logits()
-        sampler_output, num_sampled, num_rejected = super().sample(
-            hidden_states, input_batch, grammar_output
-        )
         logits = self.model_state.take_lwd_sample_logits()
-        self._lwd_pending_down_payload = None
         if logits is not None:
             if logits.shape[0] != sample_hidden_states.shape[0]:
                 raise RuntimeError("[LWD] captured logits do not match sampled rows")
