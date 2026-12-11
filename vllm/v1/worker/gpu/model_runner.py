@@ -1858,13 +1858,20 @@ class GPUModelRunner(LoRAModelRunnerMixin):
             # Common case.
             # Prepare all the inputs and copy to the input buffers.
             started = itl.stamp() if itl is not None else 0.0
+            inputs_started = started
             if self.observability_config.cudagraph_metrics:
                 cudagraph_stats = make_cudagraph_stats(batch_desc, num_toks)
             assert batch_req_state is not None
             input_batch = self.prepare_inputs(
                 scheduler_output, batch_req_state, batch_desc, num_active_loras
             )
+            if itl is not None:
+                itl.lap("inputs_prepare_inputs", started)
+                started = itl.stamp()
             block_tables, slot_mappings = self.prepare_attn(input_batch)
+            if itl is not None:
+                itl.lap("inputs_prepare_attn", started)
+                started = itl.stamp()
             # Mamba "align" pre-copy: migrate recurrent state across block
             # boundaries before the forward. Runs only on real batches, and
             # before model_state.prepare_attn gathers num_accepted_tokens so the
@@ -1875,6 +1882,8 @@ class GPUModelRunner(LoRAModelRunnerMixin):
                 self.kv_cache_config,
                 self.req_states.num_computed_tokens.gpu,
             )
+            if itl is not None:
+                itl.lap("inputs_preprocess_state", started)
 
             if self.lora_config:
                 # Activate LoRA adapters.
@@ -1885,7 +1894,7 @@ class GPUModelRunner(LoRAModelRunnerMixin):
                 )
                 self._set_active_loras(*lora_inputs)
             if itl is not None:
-                itl.lap("inputs", started)
+                itl.lap("inputs", inputs_started)
         else:
             # No actual tokens to run. A dummy run for DP or memory profiling.
             dummy_num_reqs = batch_desc.num_reqs or num_reqs
