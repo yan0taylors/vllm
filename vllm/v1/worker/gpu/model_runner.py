@@ -76,6 +76,7 @@ from vllm.v1.kv_cache_interface import (
     SlidingWindowSpec,
     UniformTypeKVCacheSpecs,
 )
+from vllm.v1.lwd_control.lwd_control_diag.lwd_itl_trace import LwdStepPhases
 from vllm.v1.outputs import (
     DraftTokenIds,
     ECConnectorOutput,
@@ -216,6 +217,10 @@ class GPUModelRunner(LoRAModelRunnerMixin):
         )
         self.observability_config = vllm_config.observability_config
         self.jit_warmup_registry = JitWarmupRegistry(vllm_config)
+        # [itl-azy] Step phases of this runner, logged once per step by the
+        # worker. Kept on the native runner so a centralized deployment reports
+        # the same fields as an LWD one and the two can be compared directly.
+        self.lwd_itl = LwdStepPhases()
 
         self.device = device
         self.dtype = self.model_config.dtype
@@ -1762,13 +1767,23 @@ class GPUModelRunner(LoRAModelRunnerMixin):
         valid_dummy_state_slots: bool = False,
         randomize_inputs: bool = False,
     ) -> ModelRunnerOutput | IntermediateTensors | None:
+        # [itl-azy] Open this step's phase record; the worker logs it when the
+        # sampler returns. Dummy runs take no part in the ITL analysis.
+        itl = None if dummy_run else self.lwd_itl
+        if itl is not None:
+            itl.begin()
+            itl.note("reqs", len(scheduler_output.num_scheduled_tokens))
+            itl.note("toks", scheduler_output.total_num_scheduled_tokens)
         if not dummy_run:
             # Update the request states.
             self.update_pp_decode_requests()
             self.finish_requests(scheduler_output)
             self.free_states(scheduler_output)
             self.add_requests(scheduler_output)
+            started = itl.stamp() if itl is not None else 0.0
             self.update_requests(scheduler_output)
+            if itl is not None:
+                itl.lap("update_requests", started)
             self.block_tables.apply_staged_writes()
             if self.aux_output_connector is not None:
                 # Register this step before the GPU forward.
@@ -1842,6 +1857,7 @@ class GPUModelRunner(LoRAModelRunnerMixin):
         if not dummy_run:
             # Common case.
             # Prepare all the inputs and copy to the input buffers.
+            started = itl.stamp() if itl is not None else 0.0
             if self.observability_config.cudagraph_metrics:
                 cudagraph_stats = make_cudagraph_stats(batch_desc, num_toks)
             assert batch_req_state is not None
@@ -1868,6 +1884,8 @@ class GPUModelRunner(LoRAModelRunnerMixin):
                     input_batch.num_scheduled_tokens,
                 )
                 self._set_active_loras(*lora_inputs)
+            if itl is not None:
+                itl.lap("inputs", started)
         else:
             # No actual tokens to run. A dummy run for DP or memory profiling.
             dummy_num_reqs = batch_desc.num_reqs or num_reqs
@@ -2033,6 +2051,9 @@ class GPUModelRunner(LoRAModelRunnerMixin):
         )
         self.step_timing.forward_start()
 
+        # [itl-azy] The model call: one graph replay in graph mode, the raw
+        # forward in eager mode. This is the host launch cost of the step.
+        forward_started = itl.stamp() if itl is not None else 0.0
         # Run model.
         if batch_desc.cg_mode == CUDAGraphMode.FULL:
             # Use explicit cudagraph replay for FULL mode.
@@ -2082,6 +2103,8 @@ class GPUModelRunner(LoRAModelRunnerMixin):
                     # Eager (NONE): call the raw model directly.
                     model_output = self.model(**model_inputs)
 
+        if itl is not None:
+            itl.lap("forward", forward_started)
         self.kv_connector.finish_forward()
 
         if self.is_last_pp_rank:
@@ -2181,9 +2204,11 @@ class GPUModelRunner(LoRAModelRunnerMixin):
                 self.pcp_manager.restore_for_sampling(hidden_states, aux_hidden_states)
             )
 
+        started = self.lwd_itl.stamp()
         sampler_output, num_sampled, num_rejected = self.sample(
             hidden_states, input_batch, grammar_output
         )
+        self.lwd_itl.lap("sample", started)
 
         if self.pp_handler is not None:
             # Broadcast to non-last PP ranks (handles spec decode multi-token).

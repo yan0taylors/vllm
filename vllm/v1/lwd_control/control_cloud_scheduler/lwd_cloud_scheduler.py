@@ -45,7 +45,7 @@ from vllm.v1.lwd_control.lwd_comm.lwd_messages import (
     LWD_NOT_FINISHED,
     LwdC2eNotify,
 )
-from vllm.v1.lwd_control.lwd_control_diag import LwdControlDiag
+from vllm.v1.lwd_control.lwd_control_diag import LwdControlDiag, LwdItlTrace
 from vllm.v1.request import Request, RequestStatus
 
 if TYPE_CHECKING:
@@ -94,6 +94,9 @@ class LwdCloudScheduler(LwdBaseScheduler):
         self._lwd_refill_gate: set[str] = set()
         self._lwd_refill_pending: dict[str, _LwdRefillPending] = {}
         self._lwd_diag = LwdControlDiag()
+        # [itl-azy] the engine adopts this trace at assembly and stamps its step
+        # wrapper into it; the scheduling phases below mark themselves.
+        self.lwd_itl_trace = LwdItlTrace("cloud")
         self._lwd_prefill_lookahead_tokens = (
             self.vllm_config.num_prefill_lookahead_tokens
         )
@@ -114,18 +117,30 @@ class LwdCloudScheduler(LwdBaseScheduler):
         return bool(self._lwd_abort_pending) or super().has_requests()
 
     def _lwd_schedule_step(self) -> SchedulerOutput:
+        trace = self.lwd_itl_trace
+        trace.mark("sched_in")
         decode_ids = self._lwd_collect_decode_requests()
+        trace.mark("after_decode")
         decode_exact = self._lwd_compute_decode_consumption(decode_ids)
+        trace.mark("after_consumption")
         room = self.max_num_scheduled_tokens - decode_exact
         windows = self._lwd_collect_prefill_windows(room)
+        trace.mark("after_windows")
         if windows:
             out = self._lwd_dispatch_windows(windows, decode_ids, decode_exact)
         else:
             out = self._lwd_schedule(decode_ids)
+        trace.mark("after_dispatch")
         if windows:
             self._lwd_verify_w2(out, windows, decode_exact)
         self._lwd_attach_request_metadata(out)
         self._lwd_attach_abort_notice(out)
+        trace.mark("sched_out")
+        trace.note("reqs", len(out.num_scheduled_tokens))
+        trace.note("toks", out.total_num_scheduled_tokens)
+        trace.note("dec", len(decode_ids))
+        trace.note("rows", decode_exact)
+        trace.note("win", len(windows))
         return out
 
     def _lwd_collect_decode_requests(self) -> list[str]:
@@ -484,6 +499,7 @@ class LwdCloudScheduler(LwdBaseScheduler):
         scheduler_output: SchedulerOutput,
         model_runner_output: ModelRunnerOutput,
     ) -> dict[int, EngineCoreOutputs]:
+        self.lwd_itl_trace.mark("upd_in")
         nonce_snapshot = {
             request_id: getattr(request, "lwd_prefix_nonce", 0)
             for request_id, request in self.requests.items()
@@ -508,6 +524,7 @@ class LwdCloudScheduler(LwdBaseScheduler):
                 )
         elif LwdControlDiag.disable_down_enabled():
             self._lwd_append_diag_c2e(engine_core_outputs, nonce_snapshot)
+        self.lwd_itl_trace.mark("upd_out")
         return engine_core_outputs
 
     def _lwd_cleanup_arrivals(
