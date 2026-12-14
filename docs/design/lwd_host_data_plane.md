@@ -117,7 +117,7 @@ With `deployment: sidecar` the listener lives in a dedicated transport daemon, o
 
 Block size is per direction and must match on both peers; it is verified at handshake.
 
-- `up_buffer_size` omitted → `ucx_block_policy.resolve` derives `max_num_batched_tokens × per-token elements × 2 bytes`, rounded up to 32 MiB, with a 128 MiB floor. `per-token elements` is `hidden_size`, plus `4 × num_hash_layers × num_experts_per_tok` for `deepseek_v4`. Nested `text_config` values are used when the top level lacks them.
+- `up_buffer_size` omitted → `ucx_block_policy.resolve` derives `max_num_batched_tokens × per-token elements × 2 bytes`, rounded up to 32 MiB, with a 128 MiB floor. `per-token elements` is `hidden_size`, plus `4 × num_hash_layers × num_experts_per_tok` for `deepseek_v4`, plus `4 × num_engram_layers × num_engram_cols` and `4 × (engram_max_ngram_size - 1)` for the `deepseek_v41` Engram segments. Nested `text_config` values are used when the top level lacks them.
 - An explicit value wins; if it is below the derived requirement, startup logs a warning and the frame that does not fit fails later at submit.
 - Unknown model type → fallback 128 MiB with a warning.
 

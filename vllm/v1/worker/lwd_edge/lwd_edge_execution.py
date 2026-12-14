@@ -42,6 +42,10 @@ if TYPE_CHECKING:
     from vllm.v1.core.sched.output import SchedulerOutput
 
 
+_LWD_NO_TAIL_ID = -1
+"""Tail position before the prompt start; the cloud already fills that cell."""
+
+
 class LwdEdgeWorkerProtocol(Protocol):
     comm_service: LwdDataPlane
 
@@ -107,6 +111,7 @@ class LwdEdgeExecutionMixin:
             hash_top_k=self.tid2eid_tables[0].shape[1] if self.tid2eid_tables else 0,
             num_engram_layers=hasher.num_layers if hasher is not None else 0,
             num_engram_cols=hasher.num_hash_cols if hasher is not None else 0,
+            engram_tail_ids=hasher.lookback_depth if hasher is not None else 0,
         )
 
     def _lwd_load_tid2eid_tables(self) -> None:
@@ -354,7 +359,7 @@ class LwdEdgeExecutionMixin:
         flat_token_ids: list[int],
         batch_meta: LwdEmbedBatch,
     ) -> torch.Tensor:
-        """Append id-derived segments without sending the original prompt ids."""
+        """Append id-derived segments; only the Engram tail is sent as raw ids."""
         layout = self.up_payload_layout
         expert_ids = None
         if self.tid2eid_tables:
@@ -367,17 +372,49 @@ class LwdEdgeExecutionMixin:
             if self.engram_hasher is not None
             else None
         )
-        payload = layout.pack(embeds, expert_ids, engram_hashes)
+        engram_tail_ids = (
+            self._lwd_engram_tail_ids(batch_meta)
+            if layout.engram_tail_ids
+            else None
+        )
+        payload = layout.pack(embeds, expert_ids, engram_hashes, engram_tail_ids)
         if expert_ids is not None or engram_hashes is not None:
             lwd_logger.info(
                 "[lwd-edge] UP id-derived segments seqno=%d experts=%s "
-                "engram=%s payload_numel=%d",
+                "engram=%s engram_tail=%s payload_numel=%d",
                 seqno,
                 None if expert_ids is None else tuple(expert_ids.shape),
                 None if engram_hashes is None else tuple(engram_hashes.shape),
+                None if engram_tail_ids is None else tuple(engram_tail_ids.shape),
                 payload.numel(),
             )
         return payload
+
+    def _lwd_engram_tail_ids(self, batch_meta: LwdEmbedBatch) -> torch.Tensor:
+        """Raw ids of each request's Engram look-back tail, newest first.
+
+        The cloud keeps no prompt ids, and the first decode steps hash n-grams
+        reaching back into the prompt tail. Every row of a request carries the
+        same tail, so the cloud reads it from any row of that request's window.
+
+        Raises:
+            ValueError: A request has no registered prompt.
+        """
+        depth = self.up_payload_layout.engram_tail_ids
+        rows: list[list[int]] = []
+        for req_id, token_ids in zip(batch_meta.req_ids, batch_meta.token_ids):
+            prompt = self._lwd_engram_prompts.get(req_id)
+            if prompt is None:
+                raise ValueError(
+                    f"[LWD] no registered prompt for Engram tail ids of {req_id}"
+                )
+            end = prompt.numel()
+            tail = [
+                int(prompt[end - 1 - offset]) if offset < end else _LWD_NO_TAIL_ID
+                for offset in range(depth)
+            ]
+            rows.extend([tail] * len(token_ids))
+        return torch.tensor(rows, dtype=torch.int32).reshape(len(rows), depth)
 
     def _lwd_register_engram_prompts(self, scheduler_output: SchedulerOutput) -> None:
         """Retain full prompts for cross-chunk Engram look-back until completion."""

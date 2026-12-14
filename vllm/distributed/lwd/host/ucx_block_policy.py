@@ -62,6 +62,7 @@ def _per_token_elements(
     num_experts_per_tok: int,
     num_engram_layers: int,
     num_engram_cols: int,
+    engram_tail_ids: int,
 ) -> int:
     if model_type in (DSV4_MODEL_TYPE, DSV41_MODEL_TYPE):
         dims = (
@@ -69,6 +70,7 @@ def _per_token_elements(
             num_experts_per_tok,
             num_engram_layers,
             num_engram_cols,
+            engram_tail_ids,
         )
         if any(dim < 0 for dim in dims):
             raise LwdUcxBlockPolicyError(
@@ -76,7 +78,8 @@ def _per_token_elements(
             )
         hash_tail = 4 * num_hash_layers * num_experts_per_tok
         engram_tail = 4 * num_engram_layers * num_engram_cols
-        return hidden_size + hash_tail + engram_tail
+        lookback_tail = 4 * engram_tail_ids if num_engram_layers else 0
+        return hidden_size + hash_tail + engram_tail + lookback_tail
     return hidden_size
 
 
@@ -88,6 +91,7 @@ def resolve(
     num_experts_per_tok: int = 0,
     num_engram_layers: int = 0,
     num_engram_cols: int = 0,
+    engram_tail_ids: int = 0,
     max_num_batched_tokens: int,
     explicit_up_block_mb: int | None = None,
     fallback_up_block_mb: int = FALLBACK_UP_BLOCK_MB,
@@ -164,6 +168,7 @@ def resolve(
         num_experts_per_tok=int(num_experts_per_tok),
         num_engram_layers=int(num_engram_layers),
         num_engram_cols=int(num_engram_cols),
+        engram_tail_ids=int(engram_tail_ids),
     )
     raw_bytes = max_num_batched_tokens * per_token * BF16_BYTES
     raw_mib = raw_bytes / float(1 << 20)

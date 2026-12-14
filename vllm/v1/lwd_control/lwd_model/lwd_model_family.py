@@ -159,10 +159,10 @@ class LwdDeepseekV41ModelFamily(LwdModelFamily):
     no text), once with the request notify.
 
     The first decode positions hash the prompt tail, whose ids the cloud also
-    lacks, but the tail needs nothing on the wire: its positions are prompt
-    positions, so their embeddings ride the UP payload like every other prompt
-    row, and the cloud looks the ids back up from its own embedding table
-    (`LwdEmbedLookup`).
+    lacks. Its positions are prompt positions, so their embeddings ride the UP
+    payload like every other prompt row, but the ids themselves are sent as the
+    payload's Engram tail segment: reading them back out of the embeddings cost
+    the cloud a host round trip per request.
     """
 
     def __init__(self, model_config: ModelConfig) -> None:

@@ -246,7 +246,7 @@ MRV2 按“基础 eager、DSpark eager、PIECEWISE、FULL”分阶段适配，�
 第一阶段实现：
 
 - ModelState 工厂对模型自定义 state 也应用 LWD override，新增 `LwdAscendCloudEngramModelState` 组合 `LwdAscendCloudModelState` 与 `EngramModelState`，保留远端 embedding 注入和原生 Engram eager 执行。
-- `LwdAscendCloudInputAssembler` 复用 `LwdUpPayloadLayout` 和 `LwdEngramInputs`，按 chunk staging、broadcast 并写入外部 hashes、图像 spans 与 prompt tail records。
+- `LwdAscendCloudInputAssembler` 复用 `LwdUpPayloadLayout` 和 `LwdEngramInputs`，按 chunk staging、broadcast 并写入外部 hashes、图像 spans 与 prompt tail records；tail ids 随 UP payload 的独立段到达，不再用 embedding 反查，整窗只做一次 D2H。
 - 组合 state 在 `prepare_engram_inputs()` 中替换原生 lookback window，并附加 `external_hashes/external_rows`；target forward 与 Engram dead mask 共用同一份重建 input ids。
 - prompt 长度使用 `req_states.prompt_len`，不把可能包含已生成 token 的 `prefill_len` 当作 Engram prompt 边界；请求结束和 dummy/finish 路径释放或清理对应状态。
 

@@ -24,7 +24,7 @@
 - V1/V2 共用同一套 embed、unembed、MM、Hash/Engram、UP 水位线和传输逻辑。
 - V1/V2 不共用原生构造与完整模型加载流程，避免 V1 初始化或 V2 model state 经 MRO 混入。
 - 边侧模型只包含 embed、lm_head 及必要的视觉模块，不引入 decoder layer、零层占位、KV cache 或额外 head。
-- UP/DOWN 数据路径不传输原始 prompt token ids；继续使用 rank-replay。Hash expert ids 和 Engram hashes 仍按既有布局作为 id 派生数据发送。
+- UP/DOWN 数据路径不传输原始 prompt token ids；继续使用 rank-replay。Hash expert ids、Engram hashes 与 DSV4.1 的 Engram look-back tail ids（每请求 `max_ngram_size - 1` 个 int32，复制到该请求的每个 chunk 行）按既有布局作为 id 派生数据发送。
 - 保留 main 已有的多连接、完整 `LwdConnectionId`、host staging、动态扩缩容、prefix/refill、preemption、abort 和传输失败隔离语义。
 - NPU->NPU 的 HCCL 与 host UCX 路径继续可用；host 公共代码上移后，NPU 调用公共实现，不保留第二份实现。
 
@@ -264,8 +264,8 @@ worker 只负责：
 
 - `LwdConnectionId` 是 UP inflight、watermark、窗口和 DOWN payload 的完整键。
 - RangeNotify 只负责 early-recv hint；D2H/staged 完成后的累计 arrival 才推进 W1。
-- UP payload 布局仍为 embeddings、可选 expert-id 段、可选 Engram 段。
-- 原始 prompt ids 保留在边侧；跨 chunk Engram lookback 只在边侧读取已保存 prompt。
+- UP payload 布局仍为 embeddings、可选 expert-id 段、可选 Engram 段，以及可选的 Engram look-back tail ids 段。
+- 原始 prompt ids 保留在边侧；跨 chunk Engram lookback 只在边侧读取已保存 prompt，tail ids 随 payload 下行，云端不再从 embedding 反查。
 - DOWN 只传输 hidden state、rank、计数与必要元数据；边侧通过 `compute_logits()` 和 `select_token_batch()` 回放 token。
 - 请求结束、abort、preemption 和 refill 释放或重建同一份 MM/Engram/发送状态。
 - host staging、seqno 和 watermark 的正确性优先于性能优化；不得为绕过慢链路改变传输语义。

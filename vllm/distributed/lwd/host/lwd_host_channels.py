@@ -263,6 +263,9 @@ def _resolve_up_block_mb() -> int:
         if num_engram_layers
         else 0
     )
+    engram_tail_ids = (
+        max(0, attr("engram_max_ngram_size") - 1) if num_engram_layers else 0
+    )
     try:
         plan = ucx_block_policy.resolve(
             model_type=attr("model_type") or "",
@@ -271,6 +274,7 @@ def _resolve_up_block_mb() -> int:
             num_experts_per_tok=attr("num_experts_per_tok") or 0,
             num_engram_layers=num_engram_layers,
             num_engram_cols=num_engram_cols,
+            engram_tail_ids=engram_tail_ids,
             max_num_batched_tokens=max_num_batched_tokens,
             explicit_up_block_mb=_host_plane().up_buffer_size,
         )

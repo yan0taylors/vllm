@@ -4,11 +4,12 @@
 
 The cloud holds the Engram tables but no prompt token ids. The edge therefore
 hashes every prompt position into the final bucket indices the cloud looks
-up, carrying no token id.
+up, carrying no token id for the prompt body.
 
-The first decode steps look back at the last prompt tokens, which the cloud
-recovers from the embeddings of those positions instead (the cloud's
-`LwdEmbedLookup`); nothing about the tail is hashed or sent here.
+The first decode steps look back at the last prompt tokens, which the Cloud
+cannot hash without their ids; the edge sends those ids as the raw tail
+segment of the UP payload instead of letting the cloud recover them from the
+embeddings.
 """
 
 from typing import TYPE_CHECKING

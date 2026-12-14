@@ -6,7 +6,8 @@
 
 One prefill batch travels UP as a single 1-D bf16 tensor:
 
-    [embeds | hash-MoE expert-id bytes | Engram bucket-index bytes]
+    [embeds | hash-MoE expert-id bytes | Engram bucket-index bytes |
+     Engram look-back tail ids]
 
 Embeddings are `[T, hidden_size]` bf16. The integer segments are int32
 tensors whose bytes are carried one per bf16 element: every byte value
@@ -14,6 +15,11 @@ tensors whose bytes are carried one per bf16 element: every byte value
 A numeric bf16 cast would round ids above 256, and reinterpreting the int32
 bits as bf16 would produce NaN patterns that later float ops may canonicalize.
 A segment is present iff its dimensions are positive.
+
+The tail ids are the raw ids of the last `engram_tail_ids` prompt positions,
+newest first, replicated on every row of the request's chunk. The cloud keeps
+no prompt ids, and its Engram look-back window of the first decode steps needs
+exactly those ids; sending them removes the reverse embedding lookup.
 """
 
 from __future__ import annotations
@@ -78,6 +84,18 @@ def lwd_engram_payload_dims(hf_text_config: PreTrainedConfig) -> tuple[int, int]
     return len(layer_ids), num_cols
 
 
+def lwd_engram_tail_depth(hf_text_config: PreTrainedConfig) -> int:
+    """Prompt ids of one request's Engram look-back tail.
+
+    `max_ngram_size - 1` positions reach back from the first generated token,
+    so that many ids travel per request. `0` for a config without Engram
+    layers or without a look-back.
+    """
+    if not getattr(hf_text_config, "engram_layer_ids", None):
+        return 0
+    return max(0, hf_text_config.engram_max_ngram_size - 1)
+
+
 def _lwd_encode_int32(
     ids: torch.Tensor, dtype: torch.dtype, device: torch.device
 ) -> torch.Tensor:
@@ -138,6 +156,12 @@ class LwdUpPayloadLayout:
     num_engram_layers: int = 0
     """DeepSeek V4.1 Engram layers."""
     num_engram_cols: int = 0
+    engram_tail_ids: int = 0
+    """Raw prompt ids of one request's Engram look-back tail, newest first.
+
+    Each id is int32; the per-request array is replicated on every row of that
+    request's chunk so the segment stays per-token like the others.
+    """
 
     def __post_init__(self) -> None:
         dims = (
@@ -145,6 +169,7 @@ class LwdUpPayloadLayout:
             self.hash_top_k,
             self.num_engram_layers,
             self.num_engram_cols,
+            self.engram_tail_ids,
         )
         if self.hidden_size <= 0 or any(dim < 0 for dim in dims):
             raise ValueError(f"[LWD] invalid UP payload layout {self}")
@@ -156,6 +181,10 @@ class LwdUpPayloadLayout:
             raise ValueError(
                 f"[LWD] UP Engram segment needs both layers and columns, got {self}"
             )
+        if self.engram_tail_ids and not self.num_engram_layers:
+            raise ValueError(
+                f"[LWD] UP Engram tail ids need Engram layers, got {self}"
+            )
 
     @classmethod
     def from_hf_config(
@@ -166,16 +195,16 @@ class LwdUpPayloadLayout:
         Hash MoE is DeepSeek V4 only (`hash_layer_count`); Engram comes from
         the text config's `engram_layer_ids`.
         """
+        text_config = get_hf_text_config(hf_config)
         num_hash_layers = hash_layer_count(hf_config)
-        num_engram_layers, num_engram_cols = lwd_engram_payload_dims(
-            get_hf_text_config(hf_config)
-        )
+        num_engram_layers, num_engram_cols = lwd_engram_payload_dims(text_config)
         return cls(
             hidden_size=hidden_size,
             num_hash_layers=num_hash_layers,
             hash_top_k=hf_config.num_experts_per_tok if num_hash_layers else 0,
             num_engram_layers=num_engram_layers,
             num_engram_cols=num_engram_cols,
+            engram_tail_ids=lwd_engram_tail_depth(text_config),
         )
 
     @property
@@ -189,30 +218,46 @@ class LwdUpPayloadLayout:
         return _LWD_INT32_BYTES * self.num_engram_layers * self.num_engram_cols
 
     @property
+    def engram_tail_bytes_per_token(self) -> int:
+        """bf16 elements one token spends on the Engram look-back tail ids."""
+        return _LWD_INT32_BYTES * self.engram_tail_ids
+
+    @property
     def tail_sizes_per_token(self) -> tuple[int, ...]:
         """Per-row elements of each non-embedding segment, in wire order.
 
         Host staging carves the main frame by these, so it never has to know
         which model the segments belong to.
         """
-        return (self.hash_bytes_per_token, self.engram_bytes_per_token)
+        return (
+            self.hash_bytes_per_token,
+            self.engram_bytes_per_token,
+            self.engram_tail_bytes_per_token,
+        )
 
     @property
     def bytes_per_token(self) -> int:
         """bf16 elements one token spends across every segment."""
         return (
-            self.hidden_size + self.hash_bytes_per_token + self.engram_bytes_per_token
+            self.hidden_size
+            + self.hash_bytes_per_token
+            + self.engram_bytes_per_token
+            + self.engram_tail_bytes_per_token
         )
 
-    def segment_offsets(self, num_tokens: int) -> tuple[int, int]:
-        """Start of the hash-MoE and Engram segments of a `num_tokens` payload.
+    def segment_offsets(self, num_tokens: int) -> tuple[int, ...]:
+        """Start element of each tail segment of a `num_tokens` payload.
 
         The payload is segment-major -- all embeddings, then all expert ids,
-        then all bucket indices -- so a request's rows are a stride into each
-        segment rather than one contiguous run.
+        then all bucket indices, then all tail ids -- so a request's rows are a
+        stride into each segment rather than one contiguous run.
         """
-        hash_start = num_tokens * self.hidden_size
-        return hash_start, hash_start + num_tokens * self.hash_bytes_per_token
+        starts: list[int] = []
+        base = num_tokens * self.hidden_size
+        for per_row in self.tail_sizes_per_token:
+            starts.append(base)
+            base += num_tokens * per_row
+        return tuple(starts)
 
     def numel(self, num_tokens: int) -> int:
         """bf16 element count of a `num_tokens`-row payload."""
@@ -223,6 +268,7 @@ class LwdUpPayloadLayout:
         embeds: torch.Tensor,
         expert_ids: torch.Tensor | None = None,
         engram_hashes: torch.Tensor | None = None,
+        engram_tail_ids: torch.Tensor | None = None,
     ) -> torch.Tensor:
         """Pack one batch into a 1-D bf16 payload on the embeddings' device.
 
@@ -231,6 +277,7 @@ class LwdUpPayloadLayout:
             expert_ids: int `[T, num_hash_layers, hash_top_k]`, iff that segment exists.
             engram_hashes: int `[T, num_engram_layers, num_engram_cols]`, iff
             that segment exists.
+            engram_tail_ids: int `[T, engram_tail_ids]`, iff that segment exists.
 
         Raises:
             ValueError: A tensor is missing, unexpected, or of the wrong shape or dtype.
@@ -256,23 +303,50 @@ class LwdUpPayloadLayout:
             engram_hashes,
             (num_tokens, self.num_engram_layers, self.num_engram_cols),
         )
+        self._check_tail_ids(engram_tail_ids, num_tokens)
         segments = [embeds.flatten()]
-        for ids in (expert_ids, engram_hashes):
+        for ids in (expert_ids, engram_hashes, engram_tail_ids):
             if ids is not None:
                 segments.append(_lwd_encode_int32(ids, embeds.dtype, embeds.device))
         return torch.cat(segments) if len(segments) > 1 else segments[0]
 
+    def _check_tail_ids(
+        self, engram_tail_ids: torch.Tensor | None, num_tokens: int
+    ) -> None:
+        """A per-token segment: present iff the layout has it, at its width."""
+        if not self.engram_tail_ids:
+            if engram_tail_ids is not None:
+                raise ValueError(
+                    f"[LWD] UP payload layout has no Engram tail ids segment, "
+                    f"got {tuple(engram_tail_ids.shape)}"
+                )
+            return
+        if engram_tail_ids is None:
+            raise ValueError(
+                f"[LWD] UP payload layout requires Engram tail ids of shape "
+                f"[{num_tokens}, {self.engram_tail_ids}]"
+            )
+        if tuple(engram_tail_ids.shape) != (num_tokens, self.engram_tail_ids):
+            raise ValueError(
+                f"[LWD] UP Engram tail ids shape {tuple(engram_tail_ids.shape)} != "
+                f"[{num_tokens}, {self.engram_tail_ids}]"
+            )
+
     def unpack(
         self, payload: torch.Tensor, num_tokens: int
-    ) -> tuple[torch.Tensor, torch.Tensor | None, torch.Tensor | None]:
+    ) -> tuple[
+        torch.Tensor, torch.Tensor | None, torch.Tensor | None, torch.Tensor | None
+    ]:
         """Split a received payload.
 
         Returns:
-            `(embeds, expert_ids, engram_hashes)`: embeds is a `[T, hidden_size]`
-            view on the payload device; expert_ids is CPU int32
-            `[T, num_hash_layers, hash_top_k]` (request bookkeeping lives on
-            CPU); engram_hashes is int32 `[T, num_engram_layers,
-            num_engram_cols]` on the payload device. Absent segments are None.
+            `(embeds, expert_ids, engram_hashes, engram_tail_ids)`: embeds is a
+            `[T, hidden_size]` view on the payload device; expert_ids is CPU
+            int32 `[T, num_hash_layers, hash_top_k]` (request bookkeeping lives
+            on CPU); engram_hashes is int32 `[T, num_engram_layers,
+            num_engram_cols]` on the payload device; engram_tail_ids is int32
+            `[T, engram_tail_ids]` on the payload device. Absent segments are
+            None.
 
         Raises:
             ValueError: `payload.numel()` does not match the layout.
@@ -285,7 +359,7 @@ class LwdUpPayloadLayout:
                 f"expected {expected} for {num_tokens} tokens"
             )
         flat = payload.flatten()
-        embed_end, hash_end = self.segment_offsets(num_tokens)
+        embed_end, hash_end, engram_end = self.segment_offsets(num_tokens)
         embeds = flat[:embed_end].view(num_tokens, self.hidden_size)
         expert_ids = None
         if self.num_hash_layers:
@@ -294,7 +368,12 @@ class LwdUpPayloadLayout:
             )
         engram_hashes = None
         if self.num_engram_layers:
-            engram_hashes = _lwd_decode_int32(flat[hash_end:]).view(
+            engram_hashes = _lwd_decode_int32(flat[hash_end:engram_end]).view(
                 num_tokens, self.num_engram_layers, self.num_engram_cols
             )
-        return embeds, expert_ids, engram_hashes
+        engram_tail_ids = None
+        if self.engram_tail_ids:
+            engram_tail_ids = _lwd_decode_int32(flat[engram_end:]).view(
+                num_tokens, self.engram_tail_ids
+            )
+        return embeds, expert_ids, engram_hashes, engram_tail_ids
