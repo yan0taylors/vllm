@@ -44,7 +44,7 @@ LOG_FILE_ENABLED = True
 LOG_DIR = "/tmp/lwd_logs"
 """Root directory; one subdirectory per process kind below it."""
 
-MAX_FILE_SIZE_MB = 16
+MAX_FILE_SIZE_MB = 1
 """Size at which the current file is rotated."""
 
 MAX_FILES = 5
