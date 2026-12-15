@@ -88,6 +88,7 @@ class LwdLogFileSpec:
     process_kind: str
     role: str
     instance_id: int
+    rank: int | None = None
     max_file_bytes: int = MAX_FILE_SIZE_MB * 1024 * 1024
     max_files: int = MAX_FILES
     compress: bool = COMPRESS
@@ -96,7 +97,14 @@ class LwdLogFileSpec:
 
     @property
     def directory(self) -> Path:
-        return self.log_dir / self.process_kind
+        """The process kind's directory, with one subdirectory per worker rank.
+
+        Every TP rank writes its own file and rotates on its own, so they each
+        get a directory instead of competing for the same one. Engine core
+        passes no rank and writes straight into `engine_core/`.
+        """
+        base = self.log_dir / self.process_kind
+        return base if self.rank is None else base / f"rank{self.rank}"
 
     @property
     def role_info(self) -> str:
@@ -534,7 +542,9 @@ def _sweep_directory(directory: Path) -> None:
 _sink: LwdLogFileSink | None = None
 
 
-def configure_lwd_log_file(lwd_config: "LwdConfig | None", process_kind: str) -> None:
+def configure_lwd_log_file(
+    lwd_config: "LwdConfig | None", process_kind: str, rank: int | None = None
+) -> None:
     """Start the file log of this process and register its shutdown.
 
     Args:
@@ -542,9 +552,13 @@ def configure_lwd_log_file(lwd_config: "LwdConfig | None", process_kind: str) ->
             vLLM deployment, which writes no file.
         process_kind: "engine_core" or "worker"; picks the subdirectory. The
             process entry passes its own kind, so no code has to guess it.
+        rank: Worker rank, which becomes its own subdirectory below `worker/` so
+            every TP rank keeps its files and rotations apart. Engine core
+            passes None and writes into `engine_core/` directly.
 
     Raises:
-        ValueError: If `process_kind` is not a known process kind.
+        ValueError: If `process_kind` is not a known process kind, or if a
+            worker comes without a rank.
 
     """
     global _sink
@@ -555,12 +569,15 @@ def configure_lwd_log_file(lwd_config: "LwdConfig | None", process_kind: str) ->
             f"Unknown LWD log process kind {process_kind!r}; "
             f"expected one of {PROCESS_KINDS}."
         )
+    if process_kind == "worker" and rank is None:
+        raise ValueError("A worker needs its rank: each rank writes its own directory.")
     sink = LwdLogFileSink(
         LwdLogFileSpec(
             log_dir=Path(LOG_DIR),
             process_kind=process_kind,
             role=lwd_config.role,
             instance_id=lwd_config.instance_id,
+            rank=rank,
         )
     )
     if not sink.start():

@@ -87,6 +87,7 @@ def _bench_sink_path(repeat: int) -> float:
             process_kind="worker",
             role="edge",
             instance_id=0,
+            rank=0,
             max_file_bytes=512 * 1024 * 1024,
             queue_size=repeat + 1,
         )

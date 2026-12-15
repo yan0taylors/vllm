@@ -966,7 +966,9 @@ class WorkerProc:
         This runs a background process"""
         if logging_config := getattr(kwargs["vllm_config"], "logging_config", None):
             configure_logging(logging_config)
-        configure_lwd_log_file(kwargs["vllm_config"].lwd_config, process_kind="worker")
+        configure_lwd_log_file(
+            kwargs["vllm_config"].lwd_config, process_kind="worker", rank=kwargs["rank"]
+        )
 
         # Signal handler used for graceful termination.
         # SystemExit exception is only raised once to allow this and worker

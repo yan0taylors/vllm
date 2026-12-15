@@ -27,18 +27,23 @@ class DemoOptions:
     records: int
     max_file_bytes: int
     max_files: int
+    worker_count: int
 
 
-def _run_process_kind(process_kind: str, options: DemoOptions) -> Path | None:
+def _run_process_kind(
+    process_kind: str, options: DemoOptions, rank: int | None = None
+) -> Path | None:
     """Emulate one engine core or worker process writing its own file."""
     spec = LwdLogFileSpec(
         log_dir=options.log_dir,
         process_kind=process_kind,
         role="edge",
         instance_id=0,
+        rank=rank,
         max_file_bytes=options.max_file_bytes,
         max_files=options.max_files,
     )
+    label = process_kind if rank is None else f"{process_kind}-rank{rank}"
     sink = LwdLogFileSink(spec)
     if not sink.start():
         return None
@@ -54,7 +59,7 @@ def _run_process_kind(process_kind: str, options: DemoOptions) -> Path | None:
         for index in range(options.records):
             lwd_logger.info(
                 "%s step=%d payload=%s",
-                process_kind,
+                label,
                 index,
                 "y" * 160,
             )
@@ -77,6 +82,12 @@ def main() -> None:
     parser.add_argument("--records", type=int, default=6000)
     parser.add_argument("--max-file-bytes", type=int, default=32 * 1024)
     parser.add_argument("--max-files", type=int, default=3)
+    parser.add_argument(
+        "--worker-count",
+        type=int,
+        default=4,
+        help="Worker ranks to emulate; each writes its own worker/rankN directory.",
+    )
     args = parser.parse_args()
 
     options = DemoOptions(
@@ -84,15 +95,15 @@ def main() -> None:
         records=args.records,
         max_file_bytes=args.max_file_bytes,
         max_files=args.max_files,
+        worker_count=args.worker_count,
     )
     # Real console logging, so the file can be compared against what a run shows.
     configure_logging(LoggingConfig())
+    runs = [("engine_core", None)]
+    runs.extend(("worker", rank) for rank in range(options.worker_count))
     written = [
         path
-        for path in (
-            _run_process_kind("engine_core", options),
-            _run_process_kind("worker", options),
-        )
+        for path in (_run_process_kind(kind, options, rank) for kind, rank in runs)
         if path is not None
     ]
     print(f"log directory: {options.log_dir}")

@@ -29,11 +29,16 @@ def _spec(tmp_path: Path, **overrides: Any) -> LwdLogFileSpec:
         "process_kind": "worker",
         "role": "edge",
         "instance_id": 0,
+        "rank": 0,
         "max_file_bytes": 4096,
         "max_files": 2,
     }
     params.update(overrides)
     return LwdLogFileSpec(**params)
+
+
+def _worker_directory(tmp_path: Path, rank: int = 0) -> Path:
+    return tmp_path / "worker" / f"rank{rank}"
 
 
 def _sequence(path: Path) -> int:
@@ -65,7 +70,7 @@ def test_rotated_file_is_gzipped_and_keeps_its_records(tmp_path: Path) -> None:
     sink.close()
     assert sink.path is not None
 
-    directory = tmp_path / "worker"
+    directory = _worker_directory(tmp_path)
     assert not list(directory.glob("*.pending"))
     assert not list(directory.glob("*.tmp"))
     assert "second record" in sink.path.read_text()
@@ -84,7 +89,7 @@ def test_only_the_newest_files_survive_the_size_limit(tmp_path: Path) -> None:
     sink.close()
     assert sink.path is not None
 
-    compressed = sorted((tmp_path / "worker").glob("*.log.gz"))
+    compressed = sorted(_worker_directory(tmp_path).glob("*.log.gz"))
     kept = sorted(_sequence(path) for path in compressed)
     assert len(kept) == 2
     assert kept[1] == kept[0] + 1
@@ -124,44 +129,53 @@ def test_line_carries_millisecond_time_level_and_process_identity(
     )
 
 
-def test_each_process_kind_writes_its_own_subdirectory(tmp_path: Path) -> None:
-    """The process kind decides the directory; the name keeps the role."""
-    written = {}
-    for kind in ("engine_core", "worker"):
-        sink = LwdLogFileSink(_spec(tmp_path, process_kind=kind))
+def test_each_process_kind_and_worker_rank_writes_its_own_subdirectory(
+    tmp_path: Path,
+) -> None:
+    """The process kind and the worker rank decide the directory."""
+    engine_core = LwdLogFileSink(_spec(tmp_path, process_kind="engine_core", rank=None))
+    rank_zero = LwdLogFileSink(_spec(tmp_path, rank=0))
+    rank_three = LwdLogFileSink(_spec(tmp_path, rank=3))
+    written = []
+    for sink in (engine_core, rank_zero, rank_three):
         assert sink.start()
         sink.write_line("record", logging.INFO)
         sink.close()
         assert sink.path is not None
-        written[kind] = sink.path
+        written.append(sink.path)
 
-    assert written["engine_core"].parent == tmp_path / "engine_core"
-    assert written["worker"].parent == tmp_path / "worker"
-    assert written["worker"].name.startswith("lwd-edge-i0-")
+    assert written[0].parent == tmp_path / "engine_core"
+    assert written[1].parent == _worker_directory(tmp_path, 0)
+    assert written[2].parent == _worker_directory(tmp_path, 3)
+    assert written[2].name.startswith("lwd-edge-i0-")
 
 
-def test_sweep_drops_dead_processes_and_leaves_other_subdirectories(
+def test_sweep_drops_dead_processes_and_leaves_other_directories(
     tmp_path: Path,
 ) -> None:
-    """A restart cleans its own leftovers; another kind's files stay."""
-    directory = tmp_path / "worker"
-    directory.mkdir()
-    other = tmp_path / "engine_core"
-    other.mkdir()
+    """A restart cleans its own rank directory; other ranks and kinds stay."""
+    directory = _worker_directory(tmp_path, 0)
+    directory.mkdir(parents=True)
+    other_rank = _worker_directory(tmp_path, 1)
+    other_rank.mkdir(parents=True)
+    other_kind = tmp_path / "engine_core"
+    other_kind.mkdir()
     base = f"lwd-edge-i0-{socket.gethostname()}-{_finished_process_pid()}"
 
     (directory / f"{base}.log").write_text("dead process\n")
     (directory / f"{base}.0001.log.gz").write_bytes(b"")
     (directory / f"{base}.0002.log.pending").write_text("pending\n")
-    (other / f"{base}.log").write_text("other kind\n")
+    (other_rank / f"{base}.log").write_text("other rank\n")
+    (other_kind / f"{base}.log").write_text("other kind\n")
 
-    sink = LwdLogFileSink(_spec(tmp_path))
+    sink = LwdLogFileSink(_spec(tmp_path, rank=0))
     assert sink.start()
     sink.close()
     assert sink.path is not None
 
     assert [path.name for path in directory.iterdir()] == [sink.path.name]
-    assert (other / f"{base}.log").read_text() == "other kind\n"
+    assert (other_rank / f"{base}.log").read_text() == "other rank\n"
+    assert (other_kind / f"{base}.log").read_text() == "other kind\n"
 
 
 def test_a_log_directory_that_cannot_be_created_only_warns(
@@ -245,7 +259,7 @@ def test_forked_child_reopens_its_own_file(tmp_path: Path) -> None:
     sink.write_line("parent after fork", logging.INFO)
     sink.close()
 
-    files = sorted((tmp_path / "worker").glob("*.log"))
+    files = sorted(_worker_directory(tmp_path).glob("*.log"))
     assert len(files) == 2
     child_text = next(
         text for text in (path.read_text() for path in files) if "child record" in text

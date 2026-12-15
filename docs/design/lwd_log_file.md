@@ -38,15 +38,20 @@ flowchart LR
 
 ### 目录
 
-根目录是常量 `LOG_DIR`，默认 `/tmp/lwd_logs`。下面按进程类型分子目录，子目录名和 `vllm/tracing` 里的 `process_kind` 一致：
+根目录是常量 `LOG_DIR`，默认 `/tmp/lwd_logs`。下面按进程类型分子目录，子目录名和 `vllm/tracing` 里的 `process_kind` 一致；worker 再按 rank 分一层：
 
 ```
 /tmp/lwd_logs/
-├── engine_core/   engine core 进程
-└── worker/        worker 进程，每个 rank 一个
+├── engine_core/          engine core 进程
+└── worker/
+    ├── rank0/            0 号 worker 进程
+    ├── rank1/            1 号 worker 进程
+    └── rank{T-1}/        最后一个 worker 进程
 ```
 
 进程启动时只建自己需要的那一个子目录。建不出来就打一条控制台警告，关掉文件日志，进程照常启动。
+
+engine core 不传 rank，文件直接放 `engine_core/`。worker 必须传 rank，`configure_lwd_log_file` 收到不带 rank 的 worker 会直接报错。rank 是 vLLM 给 worker 的编号（executor 里 `rank` 参数，按 TP、PP、PCP 的顺序编号）；LWD 里 PP 和 PCP 固定为 1，所以 rank 就是 TP 序号，`rank3` 就是 TP3。
 
 ### 文件名
 
@@ -54,7 +59,7 @@ flowchart LR
 
 - `role` 取 `edge` 或 `cloud`，`instance_id` 取 `lwd_config.instance_id`。
 - `hostname` 和 `pid` 区分同一台机器上的多个进程，以及多台机器共用同一个目录的情况。
-- 子目录已经分了进程类型，文件名里仍保留 role 和实例号：同一个子目录里可能同时有边端和云端的进程（同机混部），也可能有多个实例。
+- 子目录已经分了进程类型和 rank，文件名里仍保留 role 和实例号：同一个目录里可能同时有边端和云端的进程（同机混部），也可能有多个实例。rank 只放在目录名里，文件名不再重复。
 
 一个进程一个文件。两个进程写同一个文件会让行交错，轮转也会互相干扰，所以文件名里带 pid。
 
@@ -64,20 +69,23 @@ fork 出来的子进程继承了父进程打开的文件和线程对象。handle
 
 ### 启动时的清扫
 
-启动时扫描自己的子目录：本机上 pid 已经不存在的文件全部删掉（含 `.pending` 和 `.gz.tmp`）。判断用 `psutil.pid_exists`。
+启动时扫描自己的目录（worker 是自己的 rank 目录，engine core 是 `engine_core/`）：本机上 pid 已经不存在的文件全部删掉（含 `.pending` 和 `.gz.tmp`）。判断用 `psutil.pid_exists`。
 
-其他主机名下的文件不动，它们的 pid 在本机没有意义。其他进程类型的子目录也不动。
+其他主机名下的文件不动，它们的 pid 在本机没有意义。其他进程类型、其他 rank 的目录也不动。
 
 ### 文件数量
 
-一个部署产生的文件数按进程数算，每侧是 DP ×（1 个 engine core + TP × PP 个 worker），PP 固定为 1。
+一个部署产生的文件数按进程数算，每侧是 DP ×（1 个 engine core + TP × PP 个 worker），PP 固定为 1。TP=1 时 world size 为 1，vLLM 选单进程 executor，worker 跑在 engine core 进程里，这一侧就只有 1 个文件：
 
-| 进程 | 子目录 | 边端 docker（TP=1） | 云端 docker（TP=4） |
+| 进程 | 目录 | 边端 docker（TP=1） | 云端 docker（TP=4） |
 | --- | --- | --- | --- |
 | engine core | `engine_core/` | 1 | 1 |
-| worker | `worker/` | 1 | 4 |
+| worker | `worker/rank0` … `worker/rank{T-1}` | 0（与 engine core 同进程） | 4 |
+| 小计 | | 1 | 5 |
 
-按边端 TP=1、云端 TP=4 的常规配置，一边一云一共 7 个正在写的文件。云端 DP=2、TP=8 时是 2 × (1 + 8) = 18 个，加上边端 2 个，共 20 个。
+按边端 TP=1、云端 TP=4 的常规配置，一边一云一共 6 个正在写的文件。云端 TP=8 时是 9 个，加边端 1 个共 10 个；云端 DP=2、TP=8 时是 2 × 9 = 18 个，加边端 1 个共 19 个。
+
+每个进程最多保留 5 个压缩文件，所以压缩文件总数上限是「进程数 × 5」：边端 TP=1、云端 TP=8 的一边一云是 10 个进程、50 个压缩文件，加 10 个正在写的文件共 60 个文件。
 
 ## 四、轮转、压缩、删除
 
@@ -93,7 +101,7 @@ fork 出来的子进程继承了父进程打开的文件和线程对象。handle
 
 1. 累计写入的字节数，超过 `max_file_bytes` 就轮转。
 2. 刷新并关闭当前文件。
-3. 取下一个序号。启动时已经扫描过子目录，从现有最大序号继续；轮转一次加一。
+3. 取下一个序号。启动时已经扫描过自己的目录，从现有最大序号继续；轮转一次加一。
 4. 把当前文件改名成 `<base>.<seq>.log.pending`，马上建新的 `<base>.log`，写一行文件头（进程类型、role、pid、主机名、打开时间、本次参数）。
 5. 把 `.pending` 交给压缩线程，写线程继续写新文件。
 
@@ -154,7 +162,7 @@ flowchart TB
 | `GZIP_LEVEL` | 3 | 压缩级别，速度优先 |
 | `JOIN_TIMEOUT_S` | 5.0 | 关闭时等后台线程的时间 |
 
-磁盘上限：一个进程最坏 16 MiB × (5 + 1) ≈ 96 MiB 未压缩。压缩后一般 10 MiB 到 20 MiB。7 个进程的理论最大值约 0.66 GiB，实际日志量远低于上限。
+磁盘上限：一个进程最坏 16 MiB × (5 + 1) ≈ 96 MiB 未压缩。压缩后一般 10 MiB 到 20 MiB。边端 TP=1、云端 TP=4 一共 6 个进程，理论最大值约 0.56 GiB；云端 TP=8 时 10 个进程，约 0.94 GiB。实际日志量远低于上限。
 
 几个值在机制验证阶段会反复调，做成配置项要同时改校验、默认值、文档和拓扑兼容，与「先看机制能不能用」的目标无关。验证通过后把常量换成 `LwdLogFileConfig` 的字段，函数接口不变。
 
@@ -163,9 +171,12 @@ flowchart TB
 业务代码不新增调用方式，还是 `lwd_logger.info/warning/...`。模块对外暴露三个函数：
 
 ```python
-def configure_lwd_log_file(lwd_config: LwdConfig | None, process_kind: str) -> None:
-    """按进程类型选子目录，按 lwd 配置里的角色和实例号拼文件名，其余参数用模块常量。
-    process_kind 取 "engine_core" 或 "worker"，重复调用无副作用。"""
+def configure_lwd_log_file(
+    lwd_config: LwdConfig | None, process_kind: str, rank: int | None = None
+) -> None:
+    """按进程类型和 worker rank 选目录，按 lwd 配置里的角色和实例号拼文件名，
+    其余参数用模块常量。process_kind 取 "engine_core" 或 "worker"；
+    worker 必须给 rank，engine core 传 None。重复调用无副作用。"""
 
 def lwd_log_file_path() -> str | None:
     """返回当前进程的日志文件路径，没启用时返回 None。"""
@@ -174,20 +185,22 @@ def shutdown_lwd_log_file() -> None:
     """把队列里的记录写完、刷新、关文件，并停掉后台线程。"""
 ```
 
-`lwd_log_file_path()` 留给后续的 DFX 手段：崩溃时打印线程栈、写状态快照，都能放在同一个子目录里。
+`lwd_log_file_path()` 留给后续的 DFX 手段：崩溃时打印线程栈、写状态快照，都能放在同一个目录里。
 
 ## 九、初始化与关闭
 
 初始化放在两个进程入口，都在现有的 `configure_logging` 后面，不新增隐式调用：
 
-| 进程 | 位置 | `process_kind` |
-| --- | --- | --- |
-| engine core | `vllm/v1/engine/core.py` 的 `run_engine_core` | `engine_core` |
-| worker | `vllm/v1/executor/multiproc_executor.py` 的 `worker_main` | `worker` |
+| 进程 | 位置 | `process_kind` | rank |
+| --- | --- | --- | --- |
+| engine core | `vllm/v1/engine/core.py` 的 `run_engine_core` | `engine_core` | 不传 |
+| worker | `vllm/v1/executor/multiproc_executor.py` 的 `worker_main` | `worker` | 该进程的 `rank` |
 
 两个入口传的是 `vllm_config.lwd_config`。不是 LWD 部署时它是 `None`，函数直接返回，不写文件。
 
-前端进程不调用这个初始化，继续只输出到控制台。单进程调试模式（`VLLM_ENABLE_V1_MULTIPROCESSING=0`）下 engine core 跑在前端进程里，不经过 `run_engine_core`，这种模式也不写文件日志；调试时看控制台就够了。
+worker 传的 `rank` 来自进程启动参数（`kwargs["rank"]`），不用另外算，也不用和拓扑对号：executor 起进程时按 rank 递增，同一个 rank 每次重启都落到同一个 `worker/rankN` 目录。
+
+前端进程不调用这个初始化，继续只输出到控制台。单进程调试模式（`VLLM_ENABLE_V1_MULTIPROCESSING=0`）下 engine core 跑在前端进程里，不经过 `run_engine_core`，这种模式也不写文件日志；调试时看控制台就够了。TP=1 时 worker 与 engine core 同进程，同样不经过 `worker_main`，worker 的日志混在 `engine_core/` 里。
 
 关闭由 `atexit` 触发：先停队列，把剩下的记录写完，刷新并关文件，最后等压缩线程结束。进程收到 SIGTERM 走正常退出时也会经过这里。
 
@@ -241,6 +254,6 @@ def shutdown_lwd_log_file() -> None:
 
 ## 十三、验证
 
-- 单元测试在 `tests/test_lwd_log_file.py`：轮转、文件个数上限、压缩产物、队列满丢弃计数、fork 后按新 pid 重开文件、按进程类型分到不同子目录、清扫只动自己的子目录、目录不可写时只报警告。
+- 单元测试在 `tests/test_lwd_log_file.py`：轮转、文件个数上限、压缩产物、队列满丢弃计数、fork 后按新 pid 重开文件、按进程类型和 worker rank 分到不同目录、清扫只动自己的目录、目录不可写时只报警告。
 - `tools/lwd_log_file_demo.py`：不起模型，循环写假日志，两种进程类型各跑一遍，几秒钟就能看到子目录、轮转、压缩、删除。
 - `tools/lwd_log_file_bench.py`：跑第十节的调用开销和压缩耗时。
