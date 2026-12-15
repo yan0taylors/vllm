@@ -38,10 +38,6 @@ def _spec(tmp_path: Path, **overrides: Any) -> LwdLogFileSpec:
     return LwdLogFileSpec(**params)
 
 
-def _run_root(tmp_path: Path, rank: int = 0) -> Path:
-    return tmp_path / "worker" / f"rank{rank}"
-
-
 def _sequence(path: Path) -> int:
     return int(path.name.rsplit(".log.gz", 1)[0].rsplit(".", 1)[1])
 
@@ -165,10 +161,13 @@ def test_line_carries_millisecond_time_level_and_process_identity(
 def test_each_process_kind_and_worker_rank_writes_its_own_subdirectory(
     tmp_path: Path,
 ) -> None:
-    """The process kind and the worker rank decide the directory."""
-    engine_core = LwdLogFileSink(_spec(tmp_path, process_kind="engine_core", rank=None))
-    rank_zero = LwdLogFileSink(_spec(tmp_path, rank=0))
-    rank_three = LwdLogFileSink(_spec(tmp_path, rank=3))
+    """Under one start: engine core at the top, workers below their rank."""
+    stamp = "20260101T000000"
+    engine_core = LwdLogFileSink(
+        _spec(tmp_path, process_kind="engine_core", rank=None, run_stamp=stamp)
+    )
+    rank_zero = LwdLogFileSink(_spec(tmp_path, rank=0, run_stamp=stamp))
+    rank_three = LwdLogFileSink(_spec(tmp_path, rank=3, run_stamp=stamp))
     written = []
     for sink in (engine_core, rank_zero, rank_three):
         assert sink.start()
@@ -177,9 +176,9 @@ def test_each_process_kind_and_worker_rank_writes_its_own_subdirectory(
         assert sink.path is not None
         written.append(sink.path)
 
-    assert written[0].parent.parent == tmp_path / "engine_core"
-    assert written[1].parent.parent == _run_root(tmp_path, 0)
-    assert written[2].parent.parent == _run_root(tmp_path, 3)
+    assert written[0].parent == tmp_path / stamp / "engine_core"
+    assert written[1].parent == tmp_path / stamp / "worker" / "rank0"
+    assert written[2].parent == tmp_path / stamp / "worker" / "rank3"
     assert written[2].name.startswith("lwd-edge-i0-")
 
 
@@ -194,9 +193,17 @@ def test_each_start_gets_its_own_run_directory(tmp_path: Path) -> None:
         assert sink.path is not None
 
     assert first.path is not None
-    assert first.path.parent.name == "20260101T000000"
+    assert first.path.relative_to(tmp_path).parts[:3] == (
+        "20260101T000000",
+        "worker",
+        "rank0",
+    )
     assert second.path is not None
-    assert second.path.parent.name == "20260102T000000"
+    assert second.path.relative_to(tmp_path).parts[:3] == (
+        "20260102T000000",
+        "worker",
+        "rank0",
+    )
     assert first.path != second.path
     assert first.path.exists() and second.path.exists()
 
@@ -204,28 +211,27 @@ def test_each_start_gets_its_own_run_directory(tmp_path: Path) -> None:
 def test_old_run_directories_are_dropped_and_live_ones_kept(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Only the newest runs stay, and a run with a live pid is never removed."""
+    """Only the newest starts stay, and a start with a live pid is never removed."""
     monkeypatch.setattr(log_file, "MAX_RUN_DIRS", 2)
-    run_root = _run_root(tmp_path)
     dead = f"lwd-edge-i0-{socket.gethostname()}-{_finished_process_pid()}"
     live = f"lwd-edge-i0-{socket.gethostname()}-{os.getpid()}"
     for name, file_name in (
         ("20200101T000000", f"{dead}.log"),
         ("20200102T000000", f"{live}.log"),
     ):
-        run_dir = run_root / name
-        run_dir.mkdir(parents=True)
-        (run_dir / file_name).write_text("previous run\n")
+        leaf = tmp_path / name / "worker" / "rank0"
+        leaf.mkdir(parents=True)
+        (leaf / file_name).write_text("previous run\n")
 
     sink = LwdLogFileSink(_spec(tmp_path, run_stamp="20260101T000000"))
     assert sink.start()
     sink.close()
     assert sink.path is not None
 
-    remaining = sorted(path.name for path in run_root.iterdir())
+    remaining = sorted(path.name for path in tmp_path.iterdir())
     assert remaining == ["20200102T000000", "20260101T000000"]
-    assert (run_root / "20200102T000000" / f"{live}.log").exists()
-    assert (run_root / "20260101T000000" / sink.path.name).exists()
+    assert (tmp_path / "20200102T000000" / "worker" / "rank0" / f"{live}.log").exists()
+    assert sink.path.exists()
 
 
 def test_a_log_directory_that_cannot_be_created_only_warns(

@@ -38,26 +38,27 @@ flowchart LR
 
 ### 目录
 
-根目录是常量 `LOG_DIR`，默认 `/tmp/lwd_logs`。下面按进程类型分目录，子目录名和 `vllm/tracing` 里的 `process_kind` 一致；worker 再按 rank 分一层；最后按启动时间分一层：
+根目录是常量 `LOG_DIR`，默认 `/tmp/lwd_logs`。下面最先按启动时间分目录，一次启动一个；每个启动目录里面按进程类型分（`engine_core`、`worker`，和 `vllm/tracing` 里的 `process_kind` 一致）；worker 再按 rank 分一层：
 
 ```
 /tmp/lwd_logs/
-├── engine_core/
-│   ├── 20261215T144932/                 一次启动的日志
-│   └── 20261215T153010/                 上一次启动的日志
-└── worker/
-    ├── rank0/
-    │   ├── 20261215T144934/
-    │   └── 20261215T153012/
-    └── rank{T-1}/
-        └── 20261215T144934/
+├── 20261215T144932/                 ← 这一次启动
+│   ├── engine_core/
+│   └── worker/
+│       ├── rank0/
+│       └── rank{T-1}/
+└── 20261215T120015/                 ← 上一次启动，保留着
+    ├── engine_core/
+    └── worker/
+        ├── rank0/
+        └── rank{T-1}/
 ```
 
-进程启动时只建自己需要的那一层目录（`mkdir -p`）。建不出来就打一条控制台警告，关掉文件日志，进程照常启动。
+启动目录的名字是启动时刻，格式 `%Y%m%dT%H%M%S`，按名字排序就是按时间排序。
 
-engine core 不传 rank，目录在 `engine_core/` 下面；worker 必须传 rank，`configure_lwd_log_file` 收到不带 rank 的 worker 会直接报错。rank 是 vLLM 给 worker 的编号（executor 里 `rank` 参数，按 TP、PP、PCP 的顺序编号）；LWD 里 PP 和 PCP 固定为 1，所以 rank 就是 TP 序号，`rank3` 就是 TP3。
+进程启动时只建自己需要的那几层目录（`mkdir -p`）。建不出来就打一条控制台警告，关掉文件日志，进程照常启动。
 
-第三层的名字是进程启动时刻，格式 `%Y%m%dT%H%M%S`，按名字排序就是按时间排序。
+engine core 不传 rank，目录是 `<启动时间>/engine_core/`；worker 必须传 rank，目录是 `<启动时间>/worker/rank{N}/`。`configure_lwd_log_file` 收到不带 rank 的 worker 会直接报错。rank 是 vLLM 给 worker 的编号（executor 里 `rank` 参数，按 TP、PP、PCP 的顺序编号）；LWD 里 PP 和 PCP 固定为 1，所以 rank 就是 TP 序号，`rank3` 就是 TP3。
 
 ### 文件名
 
@@ -75,15 +76,15 @@ fork 出来的子进程继承了父进程打开的文件和线程对象。handle
 
 ### 重启与旧日志
 
-每次启动用一个新的目录（第三层的启动时间），所以同一个 docker 里停掉再启动：
+每次启动用一个新的顶层目录（启动时间），所以同一个 docker 里停掉再启动：
 
 - 新进程写进新目录，不会往上一轮的文件里追加，序号从 `0001` 开始，`max_files` 配额也从零算；
 - 上一轮的 `.log` 和 `.gz` 一律保留，包括进程崩掉前最后几行，这些正是排查重启原因要看的；
 - 启动时只删本轮目录里的 `.gz.tmp`（压了一半的文件，读不回来），`.pending` 是完整的轮转文件，留着。
 
-旧目录不能无限增长，所以每个 `engine_core/` 和 `worker/rankN/` 下面只保留最新的 `MAX_RUN_DIRS` 个启动目录，多出来的从最老的开始整目录删掉。删之前会看目录里的文件：只要还有一个 pid 在本机活着（另一个 rank、另一次启动正在写），这个目录就跳过，不删。
+旧目录不能无限增长，所以 `LOG_DIR` 下只保留最新的 `MAX_RUN_DIRS` 个启动目录，多出来的从最老的开始整目录删掉。删之前会看目录里的文件：只要还有一个 pid 在本机活着（另一次启动的进程还在写），这个目录就跳过，不删。
 
-多个进程共用同一个父目录时（比如 DP=2 时两个 engine core 都在 `engine_core/` 下），启动时间相差一两秒就会落到两个目录里，这是正常的：目录按进程划分，不按部署划分。
+一次部署的进程是先后启动的，engine core 和 worker 可能相差一两秒，于是落到相邻的两个启动目录里。排查时看最新的两个目录即可，一次启动的内容都在同一个目录下。
 
 ### 文件数量
 
@@ -91,8 +92,8 @@ fork 出来的子进程继承了父进程打开的文件和线程对象。handle
 
 | 进程 | 目录 | 边端 docker（TP=1） | 云端 docker（TP=4） |
 | --- | --- | --- | --- |
-| engine core | `engine_core/<启动时间>/` | 1 | 1 |
-| worker | `worker/rank{N}/<启动时间>/` | 0（与 engine core 同进程） | 4 |
+| engine core | `<启动时间>/engine_core/` | 1 | 1 |
+| worker | `<启动时间>/worker/rank{N}/` | 0（与 engine core 同进程） | 4 |
 | 小计 | | 1 | 5 |
 
 按边端 TP=1、云端 TP=4 的常规配置，一边一云一共 6 个进程在写。云端 TP=8 时是 9 个，加边端 1 个共 10 个；云端 DP=2、TP=8 时是 2 × 9 = 18 个，加边端 1 个共 19 个。
@@ -176,7 +177,7 @@ flowchart TB
 | `FLUSH_INTERVAL_S` | 1.0 | 空闲多久刷新一次 |
 | `GZIP_LEVEL` | 3 | 压缩级别，速度优先 |
 | `JOIN_TIMEOUT_S` | 5.0 | 关闭时等后台线程的时间 |
-| `MAX_RUN_DIRS` | 2 | 每个 `engine_core/`、`worker/rankN/` 下保留几次启动的目录 |
+| `MAX_RUN_DIRS` | 2 | `LOG_DIR` 下保留几次启动的目录 |
 
 磁盘上限：一个进程一次启动最坏 16 MiB × (5 + 1) ≈ 96 MiB 未压缩，压缩后一般 10 MiB 到 20 MiB。再乘上 `MAX_RUN_DIRS`（默认 2）就是一边一云的总量：云端 TP=4 时 6 个进程约 1.1 GiB，云端 TP=8 时 10 个进程约 1.9 GiB。这是全部写满的上限，实际日志量远低于此。
 

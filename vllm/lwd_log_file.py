@@ -103,20 +103,21 @@ class LwdLogFileSpec:
     gzip_level: int = GZIP_LEVEL
 
     @property
-    def run_root(self) -> Path:
-        """The directory that holds the run directories of this process kind."""
-        base = self.log_dir / self.process_kind
-        return base if self.rank is None else base / f"rank{self.rank}"
+    def run_directory(self) -> Path:
+        """The directory of this start; it holds every process kind of the run."""
+        return self.log_dir / self.run_stamp
 
     @property
     def directory(self) -> Path:
-        """Where this process writes: its run root plus one directory per start.
+        """Where this process writes, below its run directory.
 
-        Every start gets its own directory, so a restart in the same container
+        The layout is `<LOG_DIR>/<start stamp>/<process kind>[/rank N]`. Each
+        start gets its own top directory, so a restart in the same container
         never mixes two runs and never deletes the logs of the run that just
         died: that is the run whose last lines explain the restart.
         """
-        return self.run_root / self.run_stamp
+        base = self.run_directory / self.process_kind
+        return base if self.rank is None else base / f"rank{self.rank}"
 
     @property
     def role_info(self) -> str:
@@ -444,7 +445,7 @@ class LwdLogFileSink:
         try:
             self._spec.directory.mkdir(parents=True, exist_ok=True)
             _discard_partial_files(self._spec.directory)
-            _drop_old_runs(self._spec.run_root, MAX_RUN_DIRS)
+            _drop_old_runs(self._spec.log_dir, MAX_RUN_DIRS)
         except OSError as exc:
             _warn_console(
                 f"file log disabled, cannot use {self._spec.directory}: {exc}"
@@ -566,26 +567,28 @@ def _discard_partial_files(directory: Path) -> None:
 
 
 def _holds_live_files(directory: Path) -> bool:
-    """True when a run directory may still be in use.
+    """True when anything below this run directory may still be in use.
 
     Files of another host always count as live: their pids mean nothing here,
     so this host has no right to delete them.
     """
     host = socket.gethostname()
-    for path in directory.iterdir():
+    for path in directory.rglob("*"):
+        if not path.is_file():
+            continue
         parsed = _parse_file_name(path.name)
         if parsed is None or parsed.host != host or psutil.pid_exists(parsed.pid):
             return True
     return False
 
 
-def _drop_old_runs(run_root: Path, keep: int) -> None:
-    """Delete the run directories older than the newest `keep` ones.
+def _drop_old_runs(log_dir: Path, keep: int) -> None:
+    """Delete the start directories older than the newest `keep` ones.
 
     A directory that still holds files of a live process is skipped: another
-    rank or a later start may be writing there.
+    process of that run may be writing there.
     """
-    runs = sorted(path for path in run_root.iterdir() if path.is_dir())
+    runs = sorted(path for path in log_dir.iterdir() if path.is_dir())
     for path in runs[: max(0, len(runs) - keep)]:
         if not _holds_live_files(path):
             shutil.rmtree(path, ignore_errors=True)
