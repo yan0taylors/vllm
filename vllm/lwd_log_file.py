@@ -49,7 +49,7 @@ MAX_FILES = 5
 """Compressed files kept per process; the oldest sequence goes first."""
 
 COMPRESS = True
-"""gzip rotated files in the background."""
+"""gzip rotated files in the background; off keeps them plain, still capped."""
 
 LWD_FILE_LEVEL = logging.INFO
 """Level of the LWD records written to the file."""
@@ -78,6 +78,9 @@ _FILE_NAME_RE = re.compile(
 )
 
 _LWD_MARK = "[lwd] "
+
+_IN_FLIGHT_STATES = (".pending", ".gz.tmp")
+"""Rotated files still waiting for the compressor; never counted or deleted."""
 
 
 @dataclass(frozen=True)
@@ -250,7 +253,13 @@ class LwdLogFileWriter:
 
 
 class LwdLogFileCompressor:
-    """gzip rotated files and keep only the newest ones of this process."""
+    """Give rotated files their final form, and keep only the newest ones.
+
+    With compression on, that means gzip into `<base>.<seq>.log.gz`; with it off,
+    the rotated file is only renamed to `<base>.<seq>.log`. Either way the count
+    limit applies to the rotated files of this process, so turning compression
+    off never lets them pile up.
+    """
 
     def __init__(self, spec: LwdLogFileSpec) -> None:
         self._spec = spec
@@ -275,15 +284,22 @@ class LwdLogFileCompressor:
             pending = self._queue.get()
             if pending is None:
                 return
-            if self._spec.compress:
-                try:
-                    self._compress(pending)
-                except OSError as exc:
-                    _warn_console(f"compress failed for {pending}: {exc}")
+            try:
+                self._finish(pending)
+            except OSError as exc:
+                _warn_console(f"cannot finish rotated file {pending}: {exc}")
             try:
                 self._drop_old_files()
             except OSError as exc:
                 _warn_console(f"cannot drop old log files: {exc}")
+
+    def _finish(self, pending: Path) -> None:
+        if not self._spec.compress:
+            os.replace(
+                pending, pending.with_name(pending.name.removesuffix(".pending"))
+            )
+            return
+        self._compress(pending)
 
     def _compress(self, pending: Path) -> None:
         name = pending.name.removesuffix(".pending")
@@ -298,19 +314,21 @@ class LwdLogFileCompressor:
         pending.unlink()
 
     def _drop_old_files(self) -> None:
-        compressed: list[tuple[int, Path]] = []
+        rotated: list[tuple[int, Path]] = []
         for path in self._spec.directory.iterdir():
             parsed = _parse_file_name(path.name)
-            if parsed is None or parsed.state != ".gz":
+            if parsed is None or parsed.sequence is None:
+                continue
+            if parsed.state in _IN_FLIGHT_STATES:
                 continue
             if not path.name.startswith(f"{self._base_name}."):
                 continue
-            compressed.append((parsed.sequence or 0, path))
-        excess = len(compressed) - self._spec.max_files
+            rotated.append((parsed.sequence, path))
+        excess = len(rotated) - self._spec.max_files
         if excess <= 0:
             return
-        compressed.sort()
-        for _, path in compressed[:excess]:
+        rotated.sort()
+        for _, path in rotated[:excess]:
             path.unlink(missing_ok=True)
 
 

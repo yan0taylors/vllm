@@ -45,6 +45,10 @@ def _sequence(path: Path) -> int:
     return int(path.name.rsplit(".log.gz", 1)[0].rsplit(".", 1)[1])
 
 
+def _sequence_plain(path: Path) -> int:
+    return int(path.name.removesuffix(".log").rsplit(".", 1)[1])
+
+
 def _read_gzip(path: Path) -> str:
     with gzip.open(path, "rt", encoding="utf-8") as handle:
         return handle.read()
@@ -78,6 +82,34 @@ def test_rotated_file_is_gzipped_and_keeps_its_records(tmp_path: Path) -> None:
     compressed = list(directory.glob("*.log.gz"))
     assert len(compressed) == 1
     assert "first record" in _read_gzip(compressed[0])
+
+
+def test_rotated_files_stay_plain_and_capped_when_compression_is_off(
+    tmp_path: Path,
+) -> None:
+    """Turning compression off keeps the count limit; nothing stays .pending."""
+    sink = LwdLogFileSink(
+        _spec(tmp_path, max_file_bytes=300, max_files=2, compress=False)
+    )
+    assert sink.start()
+    for index in range(30):
+        sink.write_line(f"record {index:02d} " + "x" * 180, logging.INFO)
+    sink.close()
+    assert sink.path is not None
+
+    directory = _worker_directory(tmp_path)
+    assert not list(directory.glob("*.pending"))
+    assert not list(directory.glob("*.gz"))
+
+    rotated = sorted(directory.glob("*.log"))
+    rotated = [path for path in rotated if path != sink.path]
+    kept = sorted(_sequence_plain(path) for path in rotated)
+    assert len(kept) == 2
+    assert kept[1] == kept[0] + 1
+
+    surviving = sink.path.read_text() + "".join(path.read_text() for path in rotated)
+    assert "record 00 " not in surviving
+    assert "record 29 " in surviving
 
 
 def test_only_the_newest_files_survive_the_size_limit(tmp_path: Path) -> None:

@@ -94,8 +94,9 @@ fork 出来的子进程继承了父进程打开的文件和线程对象。handle
 | 名字 | 含义 |
 | --- | --- |
 | `lwd-edge-i0-host-1234.log` | 正在写的文件 |
-| `lwd-edge-i0-host-1234.0007.log.pending` | 刚轮转出来，等着压缩 |
+| `lwd-edge-i0-host-1234.0007.log.pending` | 刚轮转出来，等着压缩线程处理 |
 | `lwd-edge-i0-host-1234.0007.log.gz` | 压缩完成的旧文件，序号越大越新 |
+| `lwd-edge-i0-host-1234.0007.log` | 关掉压缩时的旧文件，内容就是轮转时的原文 |
 
 写线程里的轮转步骤：
 
@@ -107,9 +108,11 @@ fork 出来的子进程继承了父进程打开的文件和线程对象。handle
 
 压缩线程里的步骤：
 
-1. 把 `.pending` 压缩成 `<base>.<seq>.log.gz.tmp`，压完改名成 `.log.gz`，删掉 `.pending`。
-2. 统计本进程在本子目录里的 `.log.gz` 个数，超过 `max_files` 的，按序号从小到大删。
+1. `COMPRESS` 打开时，把 `.pending` 压缩成 `<base>.<seq>.log.gz.tmp`，压完改名成 `.log.gz`，删掉 `.pending`；关掉时只把 `.pending` 改名成 `<base>.<seq>.log`，也就是上表最后一行。
+2. 统计本进程在本目录里的旧文件个数。`.log.gz` 和关闭压缩时留下的 `.log` 都算，`.pending` 和 `.gz.tmp` 是处理中的中间状态，不参与计数。超过 `max_files` 的，按序号从小到大删。
 3. 压缩失败（例如磁盘满）只打一条控制台警告，`.pending` 留着，下次启动清扫时删掉。
+
+两种模式下 `max_files` 都生效，所以无论开不开压缩，每个进程的旧文件个数都有上限，不会一直增长。
 
 删除靠序号加计数，不靠逐个改名：状态少，进程中途退出也不会留下改错名字的中间文件。
 
@@ -154,7 +157,7 @@ flowchart TB
 | `LOG_DIR` | `/tmp/lwd_logs` | 根目录，下面分 `engine_core/`、`worker/` |
 | `MAX_FILE_SIZE_MB` | 16 | 单个文件上限 |
 | `MAX_FILES` | 5 | 每个进程保留的旧文件个数 |
-| `COMPRESS` | `True` | 是否压缩旧文件 |
+| `COMPRESS` | `True` | 是否压缩旧文件；关掉时旧文件保留原文，个数上限不变 |
 | `LWD_FILE_LEVEL` | `INFO` | LWD 日志写进文件的级别 |
 | `VLLM_FILE_LEVEL` | `WARNING` | vLLM 日志写进文件的级别 |
 | `QUEUE_SIZE` | 8192 | 队列长度 |
@@ -254,6 +257,6 @@ worker 传的 `rank` 来自进程启动参数（`kwargs["rank"]`），不用另�
 
 ## 十三、验证
 
-- 单元测试在 `tests/test_lwd_log_file.py`：轮转、文件个数上限、压缩产物、队列满丢弃计数、fork 后按新 pid 重开文件、按进程类型和 worker rank 分到不同目录、清扫只动自己的目录、目录不可写时只报警告。
+- 单元测试在 `tests/test_lwd_log_file.py`：轮转、文件个数上限（开压缩和关压缩各一个用例）、压缩产物、队列满丢弃计数、fork 后按新 pid 重开文件、按进程类型和 worker rank 分到不同目录、清扫只动自己的目录、目录不可写时只报警告。
 - `tools/lwd_log_file_demo.py`：不起模型，循环写假日志，两种进程类型各跑一遍，几秒钟就能看到子目录、轮转、压缩、删除。
 - `tools/lwd_log_file_bench.py`：跑第十节的调用开销和压缩耗时。

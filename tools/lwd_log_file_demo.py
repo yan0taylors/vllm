@@ -28,6 +28,7 @@ class DemoOptions:
     max_file_bytes: int
     max_files: int
     worker_count: int
+    compress: bool
 
 
 def _run_process_kind(
@@ -42,6 +43,7 @@ def _run_process_kind(
         rank=rank,
         max_file_bytes=options.max_file_bytes,
         max_files=options.max_files,
+        compress=options.compress,
     )
     label = process_kind if rank is None else f"{process_kind}-rank{rank}"
     sink = LwdLogFileSink(spec)
@@ -88,6 +90,11 @@ def main() -> None:
         default=4,
         help="Worker ranks to emulate; each writes its own worker/rankN directory.",
     )
+    parser.add_argument(
+        "--no-compress",
+        action="store_true",
+        help="Keep rotated files plain; the count limit still applies.",
+    )
     args = parser.parse_args()
 
     options = DemoOptions(
@@ -96,6 +103,7 @@ def main() -> None:
         max_file_bytes=args.max_file_bytes,
         max_files=args.max_files,
         worker_count=args.worker_count,
+        compress=not args.no_compress,
     )
     # Real console logging, so the file can be compared against what a run shows.
     configure_logging(LoggingConfig())
