@@ -75,7 +75,10 @@ JOIN_TIMEOUT_S = 5.0
 """How long shutdown waits for the background threads."""
 
 MAX_RUN_DIRS = 2
-"""Run directories kept per process kind and rank; the oldest run goes first."""
+"""Service start directories kept below `LOG_DIR`; the oldest run goes first."""
+
+RUN_STAMP_ENV = "LWD_LOG_RUN_STAMP"
+"""Carries the service start stamp from the frontend down to every child."""
 
 PROCESS_KINDS = ("engine_core", "worker")
 """Directories below `LOG_DIR`; the name matches the tracing process kind."""
@@ -100,7 +103,7 @@ class LwdLogFileSpec:
     role: str
     instance_id: int
     rank: int | None = None
-    run_stamp: str = field(default_factory=lambda: _timestamp_compact())
+    run_stamp: str = field(default_factory=lambda: _run_stamp())
     max_file_bytes: int = MAX_FILE_SIZE_MB * 1024 * 1024
     max_files: int = MAX_FILES
     compress: bool = COMPRESS
@@ -109,7 +112,7 @@ class LwdLogFileSpec:
 
     @property
     def run_directory(self) -> Path:
-        """The directory of this start; it holds every process kind of the run."""
+        """The directory of this service start; it holds every process of it."""
         return self.log_dir / self.run_stamp
 
     @property
@@ -162,6 +165,30 @@ def _timestamp() -> str:
 def _timestamp_compact() -> str:
     """Second-resolution start stamp: sortable and safe inside a file name."""
     return datetime.now().strftime("%Y%m%dT%H%M%S")
+
+
+def _run_stamp() -> str:
+    """The stamp of this service start, shared by every process it launches."""
+    return os.environ.get(RUN_STAMP_ENV) or _timestamp_compact()
+
+
+def init_lwd_run_stamp() -> str:
+    """Stamp the service start once, before any engine core or worker exists.
+
+    The frontend calls this and the children inherit the variable, so one
+    service run writes into one directory. A later call keeps the first stamp,
+    which is what an engine restarted inside the same frontend needs: it lands
+    in the same directory as the run it replaced leaves untouched.
+
+    Returns:
+        The stamp, in `%Y%m%dT%H%M%S` form.
+
+    """
+    stamp = os.environ.get(RUN_STAMP_ENV)
+    if stamp is None:
+        stamp = _timestamp_compact()
+        os.environ[RUN_STAMP_ENV] = stamp
+    return stamp
 
 
 def _warn_console(message: str) -> None:

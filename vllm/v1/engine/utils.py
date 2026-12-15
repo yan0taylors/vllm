@@ -19,6 +19,7 @@ import zmq
 from vllm import envs
 from vllm.config import CacheConfig, ParallelConfig, VllmConfig
 from vllm.logger import init_logger
+from vllm.lwd_log_file import init_lwd_run_stamp
 from vllm.platforms import current_platform
 from vllm.ray.ray_env import get_env_vars_to_copy
 from vllm.utils import numa_utils
@@ -255,6 +256,10 @@ class CoreEngineProcManager:
         cloud_control_event_queue: Any | None = None,
     ):
         self._request_shutdown_timeout = vllm_config.shutdown_timeout
+        # One service start, one run directory: stamp it before the engine cores
+        # below are spawned, so they and their workers inherit the same stamp
+        # instead of each taking its own start time.
+        init_lwd_run_stamp()
         context = get_mp_context()
         coordination = getattr(
             getattr(vllm_config, "lwd_config", None), "coordination", None

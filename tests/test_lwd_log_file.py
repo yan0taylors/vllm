@@ -208,6 +208,36 @@ def test_each_start_gets_its_own_run_directory(tmp_path: Path) -> None:
     assert first.path.exists() and second.path.exists()
 
 
+def test_one_service_start_puts_every_process_in_one_run_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The frontend stamps once, so its engine core and workers share the dir."""
+    monkeypatch.delenv(log_file.RUN_STAMP_ENV, raising=False)
+    stamp = log_file.init_lwd_run_stamp()
+    engine_core = LwdLogFileSink(_spec(tmp_path, process_kind="engine_core", rank=None))
+    rank_three = LwdLogFileSink(_spec(tmp_path, rank=3))
+    for sink in (engine_core, rank_three):
+        assert sink.start()
+        sink.write_line("record", logging.INFO)
+        sink.close()
+        assert sink.path is not None
+
+    assert engine_core.path is not None
+    assert engine_core.path.parent == tmp_path / stamp / "engine_core"
+    assert rank_three.path is not None
+    assert rank_three.path.parent == tmp_path / stamp / "worker" / "rank3"
+
+
+def test_the_run_stamp_lasts_for_the_whole_frontend(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A later call keeps the stamp, so a restarted engine stays in this run."""
+    monkeypatch.delenv(log_file.RUN_STAMP_ENV, raising=False)
+    stamp = log_file.init_lwd_run_stamp()
+    monkeypatch.setattr(log_file, "_timestamp_compact", lambda: "20990101T000000")
+    assert log_file.init_lwd_run_stamp() == stamp
+
+
 def test_old_run_directories_are_dropped_and_live_ones_kept(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
