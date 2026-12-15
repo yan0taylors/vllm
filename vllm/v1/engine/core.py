@@ -35,6 +35,7 @@ from vllm.exceptions import VLLMValidationError
 from vllm.logger import configure_logging, init_logger
 from vllm.logging_utils.dump_input import dump_engine_exception
 from vllm.lora.request import LoRARequest
+from vllm.lwd_file_log_probe import start_lwd_file_log_probe
 from vllm.lwd_log_file import configure_lwd_log_file
 from vllm.multimodal.cache import (
     MultiModalCacheMissError,
@@ -1458,6 +1459,10 @@ class EngineCoreProc(EngineCore):
         if logging_config := getattr(vllm_config, "logging_config", None):
             configure_logging(logging_config)
         configure_lwd_log_file(vllm_config.lwd_config, process_kind="engine_core")
+        if vllm_config.lwd_config is not None:
+            start_lwd_file_log_probe(
+                vllm_config.lwd_config.role, vllm_config.lwd_config.instance_id
+            )
 
         # Ensure we can serialize transformer config after spawning
         maybe_register_config_serialize_by_value()
