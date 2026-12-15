@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 
+import vllm.lwd_log_file as log_file
 from vllm.lwd_log_file import (
     LwdLogFileHandler,
     LwdLogFileQueue,
@@ -37,7 +38,7 @@ def _spec(tmp_path: Path, **overrides: Any) -> LwdLogFileSpec:
     return LwdLogFileSpec(**params)
 
 
-def _worker_directory(tmp_path: Path, rank: int = 0) -> Path:
+def _run_root(tmp_path: Path, rank: int = 0) -> Path:
     return tmp_path / "worker" / f"rank{rank}"
 
 
@@ -74,7 +75,7 @@ def test_rotated_file_is_gzipped_and_keeps_its_records(tmp_path: Path) -> None:
     sink.close()
     assert sink.path is not None
 
-    directory = _worker_directory(tmp_path)
+    directory = sink.path.parent
     assert not list(directory.glob("*.pending"))
     assert not list(directory.glob("*.tmp"))
     assert "second record" in sink.path.read_text()
@@ -97,7 +98,7 @@ def test_rotated_files_stay_plain_and_capped_when_compression_is_off(
     sink.close()
     assert sink.path is not None
 
-    directory = _worker_directory(tmp_path)
+    directory = sink.path.parent
     assert not list(directory.glob("*.pending"))
     assert not list(directory.glob("*.gz"))
 
@@ -121,7 +122,7 @@ def test_only_the_newest_files_survive_the_size_limit(tmp_path: Path) -> None:
     sink.close()
     assert sink.path is not None
 
-    compressed = sorted(_worker_directory(tmp_path).glob("*.log.gz"))
+    compressed = sorted(sink.path.parent.glob("*.log.gz"))
     kept = sorted(_sequence(path) for path in compressed)
     assert len(kept) == 2
     assert kept[1] == kept[0] + 1
@@ -176,38 +177,55 @@ def test_each_process_kind_and_worker_rank_writes_its_own_subdirectory(
         assert sink.path is not None
         written.append(sink.path)
 
-    assert written[0].parent == tmp_path / "engine_core"
-    assert written[1].parent == _worker_directory(tmp_path, 0)
-    assert written[2].parent == _worker_directory(tmp_path, 3)
+    assert written[0].parent.parent == tmp_path / "engine_core"
+    assert written[1].parent.parent == _run_root(tmp_path, 0)
+    assert written[2].parent.parent == _run_root(tmp_path, 3)
     assert written[2].name.startswith("lwd-edge-i0-")
 
 
-def test_sweep_drops_dead_processes_and_leaves_other_directories(
-    tmp_path: Path,
+def test_each_start_gets_its_own_run_directory(tmp_path: Path) -> None:
+    """A restart into the same container must not reuse the previous run."""
+    first = LwdLogFileSink(_spec(tmp_path, run_stamp="20260101T000000"))
+    second = LwdLogFileSink(_spec(tmp_path, run_stamp="20260102T000000"))
+    for sink in (first, second):
+        assert sink.start()
+        sink.write_line("record", logging.INFO)
+        sink.close()
+        assert sink.path is not None
+
+    assert first.path is not None
+    assert first.path.parent.name == "20260101T000000"
+    assert second.path is not None
+    assert second.path.parent.name == "20260102T000000"
+    assert first.path != second.path
+    assert first.path.exists() and second.path.exists()
+
+
+def test_old_run_directories_are_dropped_and_live_ones_kept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A restart cleans its own rank directory; other ranks and kinds stay."""
-    directory = _worker_directory(tmp_path, 0)
-    directory.mkdir(parents=True)
-    other_rank = _worker_directory(tmp_path, 1)
-    other_rank.mkdir(parents=True)
-    other_kind = tmp_path / "engine_core"
-    other_kind.mkdir()
-    base = f"lwd-edge-i0-{socket.gethostname()}-{_finished_process_pid()}"
+    """Only the newest runs stay, and a run with a live pid is never removed."""
+    monkeypatch.setattr(log_file, "MAX_RUN_DIRS", 2)
+    run_root = _run_root(tmp_path)
+    dead = f"lwd-edge-i0-{socket.gethostname()}-{_finished_process_pid()}"
+    live = f"lwd-edge-i0-{socket.gethostname()}-{os.getpid()}"
+    for name, file_name in (
+        ("20200101T000000", f"{dead}.log"),
+        ("20200102T000000", f"{live}.log"),
+    ):
+        run_dir = run_root / name
+        run_dir.mkdir(parents=True)
+        (run_dir / file_name).write_text("previous run\n")
 
-    (directory / f"{base}.log").write_text("dead process\n")
-    (directory / f"{base}.0001.log.gz").write_bytes(b"")
-    (directory / f"{base}.0002.log.pending").write_text("pending\n")
-    (other_rank / f"{base}.log").write_text("other rank\n")
-    (other_kind / f"{base}.log").write_text("other kind\n")
-
-    sink = LwdLogFileSink(_spec(tmp_path, rank=0))
+    sink = LwdLogFileSink(_spec(tmp_path, run_stamp="20260101T000000"))
     assert sink.start()
     sink.close()
     assert sink.path is not None
 
-    assert [path.name for path in directory.iterdir()] == [sink.path.name]
-    assert (other_rank / f"{base}.log").read_text() == "other rank\n"
-    assert (other_kind / f"{base}.log").read_text() == "other kind\n"
+    remaining = sorted(path.name for path in run_root.iterdir())
+    assert remaining == ["20200102T000000", "20260101T000000"]
+    assert (run_root / "20200102T000000" / f"{live}.log").exists()
+    assert (run_root / "20260101T000000" / sink.path.name).exists()
 
 
 def test_a_log_directory_that_cannot_be_created_only_warns(
@@ -291,7 +309,7 @@ def test_forked_child_reopens_its_own_file(tmp_path: Path) -> None:
     sink.write_line("parent after fork", logging.INFO)
     sink.close()
 
-    files = sorted(_worker_directory(tmp_path).glob("*.log"))
+    files = sorted(sink.path.parent.glob("*.log")) if sink.path else []
     assert len(files) == 2
     child_text = next(
         text for text in (path.read_text() for path in files) if "child record" in text

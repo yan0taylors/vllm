@@ -25,7 +25,7 @@ import socket
 import sys
 import threading
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import IO, TYPE_CHECKING
@@ -69,6 +69,9 @@ GZIP_LEVEL = 3
 JOIN_TIMEOUT_S = 5.0
 """How long shutdown waits for the background threads."""
 
+MAX_RUN_DIRS = 2
+"""Run directories kept per process kind and rank; the oldest run goes first."""
+
 PROCESS_KINDS = ("engine_core", "worker")
 """Directories below `LOG_DIR`; the name matches the tracing process kind."""
 
@@ -92,6 +95,7 @@ class LwdLogFileSpec:
     role: str
     instance_id: int
     rank: int | None = None
+    run_stamp: str = field(default_factory=lambda: _timestamp_compact())
     max_file_bytes: int = MAX_FILE_SIZE_MB * 1024 * 1024
     max_files: int = MAX_FILES
     compress: bool = COMPRESS
@@ -99,15 +103,20 @@ class LwdLogFileSpec:
     gzip_level: int = GZIP_LEVEL
 
     @property
-    def directory(self) -> Path:
-        """The process kind's directory, with one subdirectory per worker rank.
-
-        Every TP rank writes its own file and rotates on its own, so they each
-        get a directory instead of competing for the same one. Engine core
-        passes no rank and writes straight into `engine_core/`.
-        """
+    def run_root(self) -> Path:
+        """The directory that holds the run directories of this process kind."""
         base = self.log_dir / self.process_kind
         return base if self.rank is None else base / f"rank{self.rank}"
+
+    @property
+    def directory(self) -> Path:
+        """Where this process writes: its run root plus one directory per start.
+
+        Every start gets its own directory, so a restart in the same container
+        never mixes two runs and never deletes the logs of the run that just
+        died: that is the run whose last lines explain the restart.
+        """
+        return self.run_root / self.run_stamp
 
     @property
     def role_info(self) -> str:
@@ -142,6 +151,11 @@ def _parse_file_name(name: str) -> _LwdLogFileName | None:
 
 def _timestamp() -> str:
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _timestamp_compact() -> str:
+    """Second-resolution start stamp: sortable and safe inside a file name."""
+    return datetime.now().strftime("%Y%m%dT%H%M%S")
 
 
 def _warn_console(message: str) -> None:
@@ -429,7 +443,8 @@ class LwdLogFileSink:
     def _prepare_directory(self) -> bool:
         try:
             self._spec.directory.mkdir(parents=True, exist_ok=True)
-            _sweep_directory(self._spec.directory)
+            _discard_partial_files(self._spec.directory)
+            _drop_old_runs(self._spec.run_root, MAX_RUN_DIRS)
         except OSError as exc:
             _warn_console(
                 f"file log disabled, cannot use {self._spec.directory}: {exc}"
@@ -542,19 +557,38 @@ class LwdLogFileHandler(logging.Handler):
             self.handleError(record)
 
 
-def _sweep_directory(directory: Path) -> None:
-    """Delete this host's leftovers of processes that no longer exist.
+def _discard_partial_files(directory: Path) -> None:
+    """Drop half-written compressed files; they can never be read back."""
+    for path in directory.iterdir():
+        parsed = _parse_file_name(path.name)
+        if parsed is not None and parsed.state == ".gz.tmp":
+            path.unlink(missing_ok=True)
 
-    Only the subdirectory of this process kind is touched. Files that belong to
-    another host are left alone: their pids mean nothing here.
+
+def _holds_live_files(directory: Path) -> bool:
+    """True when a run directory may still be in use.
+
+    Files of another host always count as live: their pids mean nothing here,
+    so this host has no right to delete them.
     """
     host = socket.gethostname()
     for path in directory.iterdir():
         parsed = _parse_file_name(path.name)
-        if parsed is None or parsed.host != host:
-            continue
-        if not psutil.pid_exists(parsed.pid):
-            path.unlink(missing_ok=True)
+        if parsed is None or parsed.host != host or psutil.pid_exists(parsed.pid):
+            return True
+    return False
+
+
+def _drop_old_runs(run_root: Path, keep: int) -> None:
+    """Delete the run directories older than the newest `keep` ones.
+
+    A directory that still holds files of a live process is skipped: another
+    rank or a later start may be writing there.
+    """
+    runs = sorted(path for path in run_root.iterdir() if path.is_dir())
+    for path in runs[: max(0, len(runs) - keep)]:
+        if not _holds_live_files(path):
+            shutil.rmtree(path, ignore_errors=True)
 
 
 _sink: LwdLogFileSink | None = None
