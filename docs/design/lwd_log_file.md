@@ -42,7 +42,7 @@ flowchart LR
 
 ### 目录
 
-根目录是常量 `LOG_DIR`，默认 `/tmp/lwd_logs`。下面最先按启动时间分目录，一次启动一个；每个启动目录里面按进程类型分（`engine_core`、`worker`，和 `vllm/tracing` 里的 `process_kind` 一致）；worker 再按 rank 分一层：
+根目录是常量 `LOG_DIR`，默认 `/tmp/lwd_logs`。下面最先按启动时间分目录，一次服务拉起一个；每个启动目录里面按进程类型分（`engine_core`、`worker`，和 `vllm/tracing` 里的 `process_kind` 一致）；worker 再按 rank 分一层：
 
 ```
 /tmp/lwd_logs/
@@ -59,6 +59,8 @@ flowchart LR
 ```
 
 启动目录的名字是启动时刻，格式 `%Y%m%dT%H%M%S`，按名字排序就是按时间排序。
+
+这个名字由前端进程生成一次（`init_lwd_run_stamp()`），写进环境变量 `LWD_LOG_RUN_STAMP`；engine core 和各个 worker 都是前端拉起后代的子进程，从环境变量里读到同一个值，所以一次服务拉起的全部进程都落在同一个目录。生成点在 `CoreEngineProcManager` 构造时，早于它 `spawn` engine core。没有经过前端的情况（Ray actor、直接调 `run_engine_core`）读不到这个变量，回退成各进程自己的启动时刻，可能重新出现多个目录。
 
 进程启动时只建自己需要的那几层目录（`mkdir -p`）。建不出来就打一条控制台警告，关掉文件日志，进程照常启动。
 
@@ -88,7 +90,7 @@ fork 出来的子进程继承了父进程打开的文件和线程对象。handle
 
 旧目录不能无限增长，所以 `LOG_DIR` 下只保留最新的 `MAX_RUN_DIRS` 个启动目录，多出来的从最老的开始整目录删掉。删之前会看目录里的文件：只要还有一个 pid 在本机活着（另一次启动的进程还在写），这个目录就跳过，不删。
 
-一次部署的进程是先后启动的，engine core 和 worker 可能相差一两秒，于是落到相邻的两个启动目录里。排查时看最新的两个目录即可，一次启动的内容都在同一个目录下。
+一次部署的进程是先后启动的，从 engine core 到最后一个 worker 可能相差几十秒（模型加载、逐个 spawn worker）。目录名是前端写下的同一个时间戳，所以这些进程仍落在同一个目录里：看目录就能完整看到这一轮谁在写、谁没起来。
 
 ### 文件数量
 
