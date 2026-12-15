@@ -3,10 +3,12 @@
 """Per-process LWD log files, kept on top of the console log.
 
 Console output only keeps what already reached stdout, so a hung engine core or
-worker loses its last seconds. This module mirrors the LWD records into a file
-owned by the process itself: the business thread only formats the record and
-puts the text on a bounded queue, while one background thread writes and rotates
-by size and another one gzips the rotated files and deletes the oldest ones.
+worker loses its last seconds. This module writes the records worth keeping
+into a file owned by the process itself: the ones a call site sends through
+`lwd_file_logger`, plus every WARNING and above. The business thread only
+formats the record and puts the text on a bounded queue, while one background
+thread writes and rotates by size and another one gzips the rotated files and
+deletes the oldest ones.
 
 Every process writes its own file. Two processes sharing a file would interleave
 lines and fight over rotation, so the file name carries role, instance, host and
@@ -51,8 +53,11 @@ MAX_FILES = 5
 COMPRESS = True
 """gzip rotated files in the background; off keeps them plain, still capped."""
 
-LWD_FILE_LEVEL = logging.INFO
-"""Level of the LWD records written to the file."""
+LWD_FILE_LEVEL = logging.WARNING
+"""Level of the unmarked LWD records written to the file."""
+
+LWD_FILE_LOGGER_LEVEL = logging.INFO
+"""Level of the records a call site sends through `lwd_file_logger`."""
 
 VLLM_FILE_LEVEL = logging.WARNING
 """Level of the vLLM records written to the same file."""
@@ -643,6 +648,7 @@ def configure_lwd_log_file(
     attach_lwd_log_file_handlers(
         LwdLogFileHandler(sink, LWD_FILE_LEVEL, _LWD_MARK),
         LwdLogFileHandler(sink, VLLM_FILE_LEVEL, ""),
+        LwdLogFileHandler(sink, LWD_FILE_LOGGER_LEVEL, _LWD_MARK),
     )
     atexit.register(shutdown_lwd_log_file)
 

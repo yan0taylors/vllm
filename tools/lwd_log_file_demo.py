@@ -50,14 +50,19 @@ def _run_process_kind(
     if not sink.start():
         return None
     lwd_logger = logging.getLogger("vllm.lwd")
+    file_logger = logging.getLogger("vllm.lwd.file")
     console_level = lwd_logger.level
     handlers = (
+        # The demo keeps unmarked LWD INFO in the file to produce enough
+        # volume for rotation; a real deployment uses LWD_FILE_LEVEL=WARNING.
         LwdLogFileHandler(sink, logging.INFO, "[lwd] "),
         LwdLogFileHandler(sink, logging.WARNING, ""),
+        LwdLogFileHandler(sink, logging.INFO, "[lwd] "),
     )
     try:
         lwd_logger.setLevel(logging.INFO)
         attach_lwd_log_file_handlers(*handlers)
+        file_logger.info("%s selected record", label)
         for index in range(options.records):
             lwd_logger.info(
                 "%s step=%d payload=%s",
@@ -70,9 +75,9 @@ def _run_process_kind(
                     "%s synthetic warning at step %d", process_kind, index
                 )
     finally:
-        for handler in handlers:
-            for logger_name in ("vllm.lwd", "vllm"):
-                logging.getLogger(logger_name).removeHandler(handler)
+        lwd_logger.removeHandler(handlers[0])
+        logging.getLogger("vllm").removeHandler(handlers[1])
+        file_logger.removeHandler(handlers[2])
         lwd_logger.setLevel(console_level)
         sink.close()
     return sink.path

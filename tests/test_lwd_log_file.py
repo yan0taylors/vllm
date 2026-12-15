@@ -261,39 +261,67 @@ def test_full_queue_drops_and_counts_records() -> None:
     assert queue.get_nowait() == (logging.INFO, "first")
 
 
-def test_file_log_keeps_its_own_level_when_the_console_is_disabled(
-    tmp_path: Path,
-) -> None:
-    """VLLM_LWD_LOG_LEVEL=DISABLE silences the console, not the file."""
+def test_file_logger_writes_when_the_console_is_disabled(tmp_path: Path) -> None:
+    """VLLM_LWD_LOG_LEVEL=DISABLE silences the console, not `lwd_file_logger`."""
+    sink = LwdLogFileSink(_spec(tmp_path))
+    assert sink.start()
+    file_logger = logging.getLogger("vllm.lwd.file")
+    file_level = file_logger.level
+    try:
+        attach_lwd_log_file_handlers(
+            LwdLogFileHandler(sink, logging.WARNING, "[lwd] "),
+            LwdLogFileHandler(sink, logging.WARNING, ""),
+            LwdLogFileHandler(sink, logging.INFO, "[lwd] "),
+        )
+        assert file_logger.level == logging.INFO
+        file_logger.info("selected info record")
+    finally:
+        for handler in list(file_logger.handlers):
+            if isinstance(handler, LwdLogFileHandler):
+                file_logger.removeHandler(handler)
+        file_logger.setLevel(file_level)
+    sink.close()
+
+    assert sink.path is not None
+    assert "[lwd] selected info record" in sink.path.read_text()
+
+
+def test_only_selected_and_warning_records_reach_the_file(tmp_path: Path) -> None:
+    """Unmarked LWD INFO stays on the console; WARNING and the file logger go in."""
     sink = LwdLogFileSink(_spec(tmp_path))
     assert sink.start()
     lwd_logger = logging.getLogger("vllm.lwd")
+    file_logger = logging.getLogger("vllm.lwd.file")
     vllm_logger = logging.getLogger("vllm")
-    lwd_level = lwd_logger.level
-    vllm_level = vllm_logger.level
+    levels = (lwd_logger.level, file_logger.level, vllm_logger.level)
     try:
-        lwd_logger.setLevel(logging.CRITICAL + 1)
-        vllm_logger.setLevel(logging.INFO)
         attach_lwd_log_file_handlers(
-            LwdLogFileHandler(sink, logging.INFO, "[lwd] "),
+            LwdLogFileHandler(sink, logging.WARNING, "[lwd] "),
             LwdLogFileHandler(sink, logging.WARNING, ""),
+            LwdLogFileHandler(sink, logging.INFO, "[lwd] "),
         )
-        assert lwd_logger.level == logging.INFO
-        lwd_logger.info("lwd info record")
+        lwd_logger.setLevel(logging.INFO)
+        vllm_logger.setLevel(logging.INFO)
+        lwd_logger.info("unselected info record")
+        lwd_logger.warning("lwd warning record")
+        file_logger.info("selected info record")
         vllm_logger.info("vllm info record")
         vllm_logger.warning("vllm warning record")
     finally:
-        for logger in (lwd_logger, vllm_logger):
+        for logger in (lwd_logger, file_logger, vllm_logger):
             for handler in list(logger.handlers):
                 if isinstance(handler, LwdLogFileHandler):
                     logger.removeHandler(handler)
-        lwd_logger.setLevel(lwd_level)
-        vllm_logger.setLevel(vllm_level)
+        lwd_logger.setLevel(levels[0])
+        file_logger.setLevel(levels[1])
+        vllm_logger.setLevel(levels[2])
     sink.close()
 
     assert sink.path is not None
     text = sink.path.read_text()
-    assert "[lwd] lwd info record" in text
+    assert "unselected info record" not in text
+    assert "[lwd] lwd warning record" in text
+    assert "[lwd] selected info record" in text
     assert "vllm info record" not in text
     assert "vllm warning record" in text
 

@@ -17,17 +17,21 @@ LWD 的日志现在全部输出到 stdout。控制台日志有两个问题：
 
 ```mermaid
 flowchart LR
-    A["业务代码<br/>lwd_logger.info(...)"] --> B["vllm.lwd 的 Logger<br/>级别 = 两个 handler 中较低的一个"]
-    B --> C["控制台 handler<br/>级别 VLLM_LWD_LOG_LEVEL"]
-    B --> D["文件 handler<br/>级别 LWD_FILE_LEVEL，默认 INFO"]
-    E["vllm 的 Logger<br/>只接 WARNING 以上"] --> F["文件 handler<br/>级别 VLLM_FILE_LEVEL，默认 WARNING"]
-    D --> G["有界队列<br/>8192 条，满了丢弃并计数"]
-    F --> G
-    G --> H["写线程<br/>按大小判断轮转、空闲 1 秒刷新"]
-    H --> I["当前文件<br/>engine_core/lwd-edge-i0-host-1234.log"]
-    H -->|轮转| J["压缩线程"]
-    J --> K["engine_core/lwd-edge-i0-host-1234.0007.log.gz"]
-    J --> L["超过 max_files 时删除序号最小的"]
+    A["业务代码<br/>lwd_file_logger.info(...)"] --> B["vllm.lwd.file 的 Logger<br/>级别 = 两个 handler 中较低的一个"]
+    B --> C["控制台 handler<br/>固定 INFO 起"]
+    B --> D["文件 handler<br/>级别 LWD_FILE_LOGGER_LEVEL，默认 INFO"]
+    E["业务代码<br/>lwd_logger.info/warning(...)"] --> F["vllm.lwd 的 Logger"]
+    F --> G["控制台 handler<br/>级别 VLLM_LWD_LOG_LEVEL"]
+    F --> H["文件 handler<br/>级别 LWD_FILE_LEVEL，默认 WARNING"]
+    I["vllm 的 Logger<br/>只接 WARNING 以上"] --> J["文件 handler<br/>级别 VLLM_FILE_LEVEL，默认 WARNING"]
+    D --> K["有界队列<br/>8192 条，满了丢弃并计数"]
+    H --> K
+    J --> K
+    K --> L["写线程<br/>按大小判断轮转、空闲 1 秒刷新"]
+    L --> M["当前文件<br/>engine_core/lwd-edge-i0-host-1234.log"]
+    L -->|轮转| N["压缩线程"]
+    N --> O["engine_core/lwd-edge-i0-host-1234.0007.log.gz"]
+    N --> P["超过 max_files 时删除序号最小的"]
 ```
 
 业务线程只做三件事：判断级别、把记录格式化成一行文本、把这一行放进队列。写文件、判断轮转、压缩、删除都在后台线程里做，业务线程不接触磁盘。
@@ -133,19 +137,21 @@ fork 出来的子进程继承了父进程打开的文件和线程对象。handle
 
 - 队列长度固定，默认 8192 条，实现在 `LwdLogFileQueue`。
 - 队列满了就丢这条记录并加计数，业务线程不等。写线程下一次取到记录时，先把「本轮丢了 N 条」写成一条 WARNING 行，再写这条记录。丢日志这件事本身有记录。
-- 级别分三层：
-  - `vllm.lwd` 这个 logger 的级别设成两个 handler 里较低的那个。logger 在记录进入 handler 之前就要判断级别，所以这里必须能通过 INFO。
-  - 控制台 handler 保持 `VLLM_LWD_LOG_LEVEL`，默认 `DISABLE`，行为不变。
-  - 文件 handler 用 `LWD_FILE_LEVEL`（默认 INFO）。
+- 选择走哪条路：
+  - `lwd_file_logger`（logger 名 `vllm.lwd.file`）是显式入口：调用它的记录控制台和文件都写，两边门槛都是 INFO。控制台级别固定为 INFO，不跟随 `VLLM_LWD_LOG_LEVEL`。
+  - `vllm.lwd` 的控制台 handler 保持 `VLLM_LWD_LOG_LEVEL`，默认 `DISABLE`，行为不变。
+  - `vllm.lwd` 的文件 handler 用 `LWD_FILE_LEVEL`（默认 WARNING），没有标记的 INFO 不进文件。
   - `vllm` 这个 logger 再加一个文件 handler，级别是 `VLLM_FILE_LEVEL`（默认 WARNING）。engine 自己的报错也会进文件，INFO 级别的刷屏不会。
-- 前缀 `[lwd] ` 从 filter 移到格式串里。文件 handler 有两个实例，给 `vllm.lwd` 用的那个格式串带前缀，给 `vllm` 用的不带，所以同一条记录不会加两次前缀。
+- `lwd_file_logger` 的 `propagate=False`，控制台和文件各有一个自己的 handler，一条记录每个目的地只写一次，不会经过 `vllm.lwd` 再写一遍。
+- 前缀 `[lwd] ` 从 filter 移到格式串里。文件 handler 有两个实例，给 `vllm.lwd` 和 `vllm.lwd.file` 用的格式串带前缀，给 `vllm` 用的不带，所以同一条记录不会加两次前缀。
 
 ```mermaid
 flowchart TB
-    A["vllm.lwd 记录"] --> B{"logger 级别<br/>min(控制台, 文件)"}
-    B --> C["控制台 handler<br/>只输出 VLLM_LWD_LOG_LEVEL 允许的"]
-    B --> D["文件 handler<br/>加 [lwd] 前缀"]
-    E["vllm 记录"] --> F["文件 handler<br/>不加前缀，只接 WARNING 以上"]
+    A["lwd_file_logger 记录"] --> B["控制台 handler<br/>固定 INFO 起"]
+    A --> C["文件 handler<br/>INFO 起"]
+    D["vllm.lwd 记录"] --> E["控制台 handler<br/>VLLM_LWD_LOG_LEVEL"]
+    D --> F["文件 handler<br/>只接 WARNING 以上"]
+    G["vllm 记录"] --> H["文件 handler<br/>不加前缀，只接 WARNING 以上"]
 ```
 
 ## 六、记录格式
@@ -171,7 +177,8 @@ flowchart TB
 | `MAX_FILE_SIZE_MB` | 16 | 单个文件上限 |
 | `MAX_FILES` | 5 | 每个进程保留的旧文件个数 |
 | `COMPRESS` | `True` | 是否压缩旧文件；关掉时旧文件保留原文，个数上限不变 |
-| `LWD_FILE_LEVEL` | `INFO` | LWD 日志写进文件的级别 |
+| `LWD_FILE_LEVEL` | `WARNING` | 未标记的 LWD 日志写进文件的级别 |
+| `LWD_FILE_LOGGER_LEVEL` | `INFO` | `lwd_file_logger` 记录写进文件的级别 |
 | `VLLM_FILE_LEVEL` | `WARNING` | vLLM 日志写进文件的级别 |
 | `QUEUE_SIZE` | 8192 | 队列长度 |
 | `FLUSH_INTERVAL_S` | 1.0 | 空闲多久刷新一次 |
@@ -185,7 +192,18 @@ flowchart TB
 
 ## 八、接口
 
-业务代码不新增调用方式，还是 `lwd_logger.info/warning/...`。模块对外暴露三个函数：
+想在文件里留下一条日志，就在那个调用点用 `lwd_file_logger`；其余继续用 `lwd_logger`：
+
+```python
+from vllm.lwd_logger import lwd_file_logger, lwd_logger
+
+lwd_logger.info("...")  # 只到控制台（默认静默）
+lwd_file_logger.info("...")  # 控制台和文件都写
+```
+
+`lwd_file_logger` 是普通 `logging.Logger`，`debug/info/warning/error/exception/critical` 都有。控制台和文件的默认门槛都是 INFO；要放开 debug，把 `_FILE_LOGGER_CONSOLE_LEVEL` 和 `LWD_FILE_LOGGER_LEVEL` 一起调到 DEBUG。前端进程没有文件 sink，`lwd_file_logger` 在那边只输出控制台。
+
+模块对外暴露三个函数：
 
 ```python
 def configure_lwd_log_file(

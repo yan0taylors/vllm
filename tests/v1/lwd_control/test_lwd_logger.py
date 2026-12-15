@@ -57,6 +57,17 @@ def test_console_format_carries_the_lwd_tag():
     assert record.args == ("world",)
 
 
+def test_file_logger_is_opt_in_and_does_not_propagate():
+    """`lwd_file_logger` 固定 INFO 起、自带控制台 handler、不向 vllm.lwd 传播,
+    这样同一条记录控制台和文件各写一次, 不会重复。"""
+    file_logger = lwd_logger_mod.lwd_file_logger
+    assert file_logger.name == "vllm.lwd.file"
+    assert file_logger.propagate is False
+    assert file_logger.getEffectiveLevel() == logging.INFO
+    assert file_logger.handlers, "至少挂一个控制台 handler"
+    assert lwd_logger_mod._LWD_MARK in file_logger.handlers[0].formatter._fmt
+
+
 def test_level_table_disable_above_critical():
     """级别表:disable 映射为 CRITICAL+1(完全静默档),其余取标准值。"""
     levels = lwd_logger_mod._LWD_LOG_LEVELS
