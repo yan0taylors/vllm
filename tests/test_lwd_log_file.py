@@ -1,0 +1,253 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: Copyright contributors to the vLLM project
+"""Behaviour of the per-process LWD file log: rotation, retention, wiring."""
+
+import gzip
+import logging
+import os
+import re
+import socket
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from vllm.lwd_log_file import (
+    LwdLogFileHandler,
+    LwdLogFileQueue,
+    LwdLogFileSink,
+    LwdLogFileSpec,
+)
+from vllm.lwd_logger import attach_lwd_log_file_handlers
+
+
+def _spec(tmp_path: Path, **overrides: Any) -> LwdLogFileSpec:
+    params: dict[str, Any] = {
+        "log_dir": tmp_path,
+        "process_kind": "worker",
+        "role": "edge",
+        "instance_id": 0,
+        "max_file_bytes": 4096,
+        "max_files": 2,
+    }
+    params.update(overrides)
+    return LwdLogFileSpec(**params)
+
+
+def _sequence(path: Path) -> int:
+    return int(path.name.rsplit(".log.gz", 1)[0].rsplit(".", 1)[1])
+
+
+def _read_gzip(path: Path) -> str:
+    with gzip.open(path, "rt", encoding="utf-8") as handle:
+        return handle.read()
+
+
+def _finished_process_pid() -> int:
+    """A pid that no longer runs on this host."""
+    output = subprocess.run(
+        [sys.executable, "-c", "import os; print(os.getpid())"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return int(output.stdout.strip())
+
+
+def test_rotated_file_is_gzipped_and_keeps_its_records(tmp_path: Path) -> None:
+    """A rotation leaves a compressed file behind, never a .pending one."""
+    sink = LwdLogFileSink(_spec(tmp_path, max_file_bytes=600))
+    assert sink.start()
+    sink.write_line("first record " + "x" * 230, logging.INFO)
+    sink.write_line("second record " + "x" * 230, logging.INFO)
+    sink.close()
+    assert sink.path is not None
+
+    directory = tmp_path / "worker"
+    assert not list(directory.glob("*.pending"))
+    assert not list(directory.glob("*.tmp"))
+    assert "second record" in sink.path.read_text()
+
+    compressed = list(directory.glob("*.log.gz"))
+    assert len(compressed) == 1
+    assert "first record" in _read_gzip(compressed[0])
+
+
+def test_only_the_newest_files_survive_the_size_limit(tmp_path: Path) -> None:
+    """Past `max_files` rotations, the oldest sequences are deleted."""
+    sink = LwdLogFileSink(_spec(tmp_path, max_file_bytes=300, max_files=2))
+    assert sink.start()
+    for index in range(30):
+        sink.write_line(f"record {index:02d} " + "x" * 180, logging.INFO)
+    sink.close()
+    assert sink.path is not None
+
+    compressed = sorted((tmp_path / "worker").glob("*.log.gz"))
+    kept = sorted(_sequence(path) for path in compressed)
+    assert len(kept) == 2
+    assert kept[1] == kept[0] + 1
+
+    surviving = sink.path.read_text() + "".join(_read_gzip(path) for path in compressed)
+    assert "record 00 " not in surviving
+    assert "record 29 " in surviving
+
+
+def test_line_carries_millisecond_time_level_and_process_identity(
+    tmp_path: Path,
+) -> None:
+    """The file keeps a self-contained line: when, how bad, who, where."""
+    sink = LwdLogFileSink(_spec(tmp_path))
+    assert sink.start()
+    handler = LwdLogFileHandler(sink, logging.INFO, "[lwd] ")
+    lwd_logger = logging.getLogger("vllm.lwd")
+    previous_level = lwd_logger.level
+    lwd_logger.setLevel(logging.INFO)
+    lwd_logger.addHandler(handler)
+    try:
+        lwd_logger.warning("hello %s", "world")
+    finally:
+        lwd_logger.removeHandler(handler)
+        lwd_logger.setLevel(previous_level)
+    sink.close()
+
+    assert sink.path is not None
+    line = next(
+        text for text in sink.path.read_text().splitlines() if "hello world" in text
+    )
+    assert re.match(
+        r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3} WARNING "
+        rf"\[edge-i0 pid={os.getpid()} thread=MainThread\] \[lwd\] hello world "
+        r".+:\d+$",
+        line,
+    )
+
+
+def test_each_process_kind_writes_its_own_subdirectory(tmp_path: Path) -> None:
+    """The process kind decides the directory; the name keeps the role."""
+    written = {}
+    for kind in ("engine_core", "worker"):
+        sink = LwdLogFileSink(_spec(tmp_path, process_kind=kind))
+        assert sink.start()
+        sink.write_line("record", logging.INFO)
+        sink.close()
+        assert sink.path is not None
+        written[kind] = sink.path
+
+    assert written["engine_core"].parent == tmp_path / "engine_core"
+    assert written["worker"].parent == tmp_path / "worker"
+    assert written["worker"].name.startswith("lwd-edge-i0-")
+
+
+def test_sweep_drops_dead_processes_and_leaves_other_subdirectories(
+    tmp_path: Path,
+) -> None:
+    """A restart cleans its own leftovers; another kind's files stay."""
+    directory = tmp_path / "worker"
+    directory.mkdir()
+    other = tmp_path / "engine_core"
+    other.mkdir()
+    base = f"lwd-edge-i0-{socket.gethostname()}-{_finished_process_pid()}"
+
+    (directory / f"{base}.log").write_text("dead process\n")
+    (directory / f"{base}.0001.log.gz").write_bytes(b"")
+    (directory / f"{base}.0002.log.pending").write_text("pending\n")
+    (other / f"{base}.log").write_text("other kind\n")
+
+    sink = LwdLogFileSink(_spec(tmp_path))
+    assert sink.start()
+    sink.close()
+    assert sink.path is not None
+
+    assert [path.name for path in directory.iterdir()] == [sink.path.name]
+    assert (other / f"{base}.log").read_text() == "other kind\n"
+
+
+def test_a_log_directory_that_cannot_be_created_only_warns(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A broken log directory must never stop the process from starting."""
+    blocker = tmp_path / "blocker"
+    blocker.write_text("a file, not a directory")
+
+    sink = LwdLogFileSink(_spec(blocker))
+    assert sink.start() is False
+    sink.write_line("dropped on the floor", logging.INFO)
+    sink.close()
+
+    assert "file log disabled" in capsys.readouterr().err
+
+
+def test_full_queue_drops_and_counts_records() -> None:
+    """A slow disk loses records instead of blocking, and the loss is counted."""
+    queue = LwdLogFileQueue(2)
+    queue.put(logging.INFO, "first")
+    queue.put(logging.INFO, "second")
+    queue.put(logging.INFO, "third")
+
+    assert queue.take_dropped() == 1
+    assert queue.take_dropped() == 0
+    assert queue.get_nowait() == (logging.INFO, "first")
+
+
+def test_file_log_keeps_its_own_level_when_the_console_is_disabled(
+    tmp_path: Path,
+) -> None:
+    """VLLM_LWD_LOG_LEVEL=DISABLE silences the console, not the file."""
+    sink = LwdLogFileSink(_spec(tmp_path))
+    assert sink.start()
+    lwd_logger = logging.getLogger("vllm.lwd")
+    vllm_logger = logging.getLogger("vllm")
+    lwd_level = lwd_logger.level
+    vllm_level = vllm_logger.level
+    try:
+        lwd_logger.setLevel(logging.CRITICAL + 1)
+        vllm_logger.setLevel(logging.INFO)
+        attach_lwd_log_file_handlers(
+            LwdLogFileHandler(sink, logging.INFO, "[lwd] "),
+            LwdLogFileHandler(sink, logging.WARNING, ""),
+        )
+        assert lwd_logger.level == logging.INFO
+        lwd_logger.info("lwd info record")
+        vllm_logger.info("vllm info record")
+        vllm_logger.warning("vllm warning record")
+    finally:
+        for logger in (lwd_logger, vllm_logger):
+            for handler in list(logger.handlers):
+                if isinstance(handler, LwdLogFileHandler):
+                    logger.removeHandler(handler)
+        lwd_logger.setLevel(lwd_level)
+        vllm_logger.setLevel(vllm_level)
+    sink.close()
+
+    assert sink.path is not None
+    text = sink.path.read_text()
+    assert "[lwd] lwd info record" in text
+    assert "vllm info record" not in text
+    assert "vllm warning record" in text
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="fork is POSIX only")
+def test_forked_child_reopens_its_own_file(tmp_path: Path) -> None:
+    """A child never appends to the file the parent opened."""
+    sink = LwdLogFileSink(_spec(tmp_path))
+    assert sink.start()
+    sink.write_line("parent before fork", logging.INFO)
+    child = os.fork()
+    if child == 0:
+        try:
+            sink.write_line("child record", logging.INFO)
+            sink.close()
+        finally:
+            os._exit(0)
+    os.waitpid(child, 0)
+    sink.write_line("parent after fork", logging.INFO)
+    sink.close()
+
+    files = sorted((tmp_path / "worker").glob("*.log"))
+    assert len(files) == 2
+    child_text = next(
+        text for text in (path.read_text() for path in files) if "child record" in text
+    )
+    assert "parent after fork" not in child_text

@@ -1,4 +1,4 @@
-"""vllm.lwd_logger(自 main 1605d817cd 字节一致移植)接口契约测试。
+"""vllm.lwd_logger 接口契约测试。
 
 lwd_control 全量日志已切换到本接口(评审:日志换成最新合入的 lwd
 日志接口),此处锚定三条契约:[lwd] 前缀、默认静默(DISABLE)、不向
@@ -30,19 +30,31 @@ def test_singleton_silent_by_default_and_no_propagate():
     assert lwd_logger.handlers, "至少挂一个 StreamHandler"
 
 
-def test_prefix_filter_prepends_lwd_tag():
-    """_LwdPrefixFilter 契约:消息前缀 "[lwd] ",% 参数就地消费。"""
+def test_console_format_carries_the_lwd_tag():
+    """前缀 "[lwd] " 在控制台格式串里, 记录本身不改: 文件 handler 与 vllm
+    logger 共用同一条记录, 改消息会导致重复加前缀。"""
     record = lwd_logger_mod.lwd_logger.makeRecord(
-        "vllm.lwd", logging.INFO, __file__, 1,
-        "hello %s", ("world", None), None,
+        "vllm.lwd",
+        logging.INFO,
+        __file__,
+        1,
+        "hello %s",
+        ("world",),
+        None,
     )
-    for handler in lwd_logger_mod.lwd_logger.handlers:
-        for flt in handler.filters:
-            if isinstance(flt, lwd_logger_mod._LwdPrefixFilter):
-                assert flt.filter(record) is True
-    assert record.getMessage().startswith("[lwd] ")
-    assert "hello world" in record.getMessage()
-    assert record.args == ()
+    console_handlers = [
+        handler
+        for handler in lwd_logger_mod.lwd_logger.handlers
+        if isinstance(
+            handler.formatter,
+            (lwd_logger_mod.ColoredFormatter, lwd_logger_mod.NewLineFormatter),
+        )
+    ]
+    assert console_handlers, "至少挂一个控制台 handler"
+    for handler in console_handlers:
+        assert lwd_logger_mod._LWD_MARK in handler.formatter._fmt
+    assert record.getMessage() == "hello world"
+    assert record.args == ("world",)
 
 
 def test_level_table_disable_above_critical():
