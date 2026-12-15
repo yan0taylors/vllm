@@ -116,25 +116,43 @@ HANDSHAKE_TIMEOUT_MINS = 5
 
 _R = TypeVar("_R")  # Return type for collective_rpc
 
-_LWD_FILE_LOG_FILLER_INTERVAL_S = 0.01
-_LWD_FILE_LOG_FILLER_BODY = "f" * 1000
+_LWD_FILE_LOG_FILLER_INTERVAL_S = 0.05
 
 
-def _start_lwd_file_log_filler() -> None:
-    """Debug only: rewrite one ~1KiB line every 10ms so the file log fills fast.
+def _start_lwd_file_log_filler(engine_core: "EngineCore") -> None:
+    """Debug only: write this engine's load into the file log every 50ms.
 
-    16MiB is reached in about two minutes, which is what makes the rotation, the
-    gzip and the deletion of the oldest file observable on a real deployment.
-    The line goes through `lwd_file_logger`, so it lands on the console too.
-    Remove this function and its call in `run_engine_core` before any merge.
+    The repeated line is what rotates the file; the counters make the run
+    readable, so a rotation can be tied to what the engine was doing at that
+    moment. The values are read from another thread, which can race with the
+    engine thread, but each one is a single small read. Remove this function and
+    its call in `run_engine_core` before any merge.
     """
     if lwd_log_file_path() is None:
         return
+    lwd_config = engine_core.vllm_config.lwd_config
+    if lwd_config is None:
+        role = "native"
+    else:
+        role = f"{lwd_config.role}-i{lwd_config.instance_id}"
+    scheduler = engine_core.scheduler
 
     def loop() -> None:
         step = 0
         while True:
-            lwd_file_logger.info("step=%d %s", step, _LWD_FILE_LOG_FILLER_BODY)
+            try:
+                running, waiting = scheduler.get_request_counts()
+                usage = scheduler.get_kv_cache_usage()
+            except Exception:
+                return
+            lwd_file_logger.info(
+                "[LWD][load] %s step=%d running=%d waiting=%d kv_cache=%.3f",
+                role,
+                step,
+                running,
+                waiting,
+                usage,
+            )
             step += 1
             time.sleep(_LWD_FILE_LOG_FILLER_INTERVAL_S)
 
@@ -1483,7 +1501,6 @@ class EngineCoreProc(EngineCore):
         if logging_config := getattr(vllm_config, "logging_config", None):
             configure_logging(logging_config)
         configure_lwd_log_file(vllm_config.lwd_config, process_kind="engine_core")
-        _start_lwd_file_log_filler()
 
         # Ensure we can serialize transformer config after spawning
         maybe_register_config_serialize_by_value()
@@ -1633,6 +1650,7 @@ class EngineCoreProc(EngineCore):
                 engine_core = EngineCoreProc(*args, **kwargs)
 
             assert engine_core is not None
+            _start_lwd_file_log_filler(engine_core)
 
             # Apply a signal received during construction before entering the
             # loop. run_busy_loop calls _handle_shutdown first, so the loop exits
