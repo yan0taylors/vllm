@@ -35,8 +35,8 @@ from vllm.exceptions import VLLMValidationError
 from vllm.logger import configure_logging, init_logger
 from vllm.logging_utils.dump_input import dump_engine_exception
 from vllm.lora.request import LoRARequest
-from vllm.lwd_file_log_probe import start_lwd_file_log_probe
-from vllm.lwd_log_file import configure_lwd_log_file
+from vllm.lwd_log_file import configure_lwd_log_file, lwd_log_file_path
+from vllm.lwd_logger import lwd_file_logger
 from vllm.multimodal.cache import (
     MultiModalCacheMissError,
     engine_receiver_cache_from_config,
@@ -115,6 +115,30 @@ logger = init_logger(__name__)
 HANDSHAKE_TIMEOUT_MINS = 5
 
 _R = TypeVar("_R")  # Return type for collective_rpc
+
+_LWD_FILE_LOG_FILLER_INTERVAL_S = 0.01
+_LWD_FILE_LOG_FILLER_BODY = "f" * 1000
+
+
+def _start_lwd_file_log_filler() -> None:
+    """Debug only: rewrite one ~1KiB line every 10ms so the file log fills fast.
+
+    16MiB is reached in about two minutes, which is what makes the rotation, the
+    gzip and the deletion of the oldest file observable on a real deployment.
+    The line goes through `lwd_file_logger`, so it lands on the console too.
+    Remove this function and its call in `run_engine_core` before any merge.
+    """
+    if lwd_log_file_path() is None:
+        return
+
+    def loop() -> None:
+        step = 0
+        while True:
+            lwd_file_logger.info("step=%d %s", step, _LWD_FILE_LOG_FILLER_BODY)
+            step += 1
+            time.sleep(_LWD_FILE_LOG_FILLER_INTERVAL_S)
+
+    threading.Thread(target=loop, name="LwdFileLogFiller", daemon=True).start()
 
 
 class EngineCore:
@@ -1459,10 +1483,7 @@ class EngineCoreProc(EngineCore):
         if logging_config := getattr(vllm_config, "logging_config", None):
             configure_logging(logging_config)
         configure_lwd_log_file(vllm_config.lwd_config, process_kind="engine_core")
-        if vllm_config.lwd_config is not None:
-            start_lwd_file_log_probe(
-                vllm_config.lwd_config.role, vllm_config.lwd_config.instance_id
-            )
+        _start_lwd_file_log_filler()
 
         # Ensure we can serialize transformer config after spawning
         maybe_register_config_serialize_by_value()
