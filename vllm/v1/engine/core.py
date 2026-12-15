@@ -116,11 +116,11 @@ HANDSHAKE_TIMEOUT_MINS = 5
 
 _R = TypeVar("_R")  # Return type for collective_rpc
 
-_LWD_FILE_LOG_FILLER_INTERVAL_S = 0.05
+_LWD_FILE_LOG_FILLER_INTERVAL_S = 0.02
 
 
 def _start_lwd_file_log_filler(engine_core: "EngineCore") -> None:
-    """Debug only: write this engine's load into the file log every 50ms.
+    """Debug only: write this engine's load into the file log every 20ms.
 
     The repeated line is what rotates the file; the counters make the run
     readable, so a rotation can be tied to what the engine was doing at that
