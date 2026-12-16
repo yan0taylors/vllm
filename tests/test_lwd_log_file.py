@@ -2,11 +2,14 @@
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 """Behaviour of the host-shared LWD file log: rotation, retention, wiring."""
 
+import fcntl
 import gzip
 import logging
+import os
 import socket
 import time
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -269,3 +272,143 @@ def test_rotated_file_name_round_trips() -> None:
     active = log_file._parse_file_name("lwd-edge-i0-host.log")
     assert active is not None
     assert active.sequence is None
+
+
+class _DeploymentConfig:
+    def __init__(self, deployment: str, instance_id: int = 0) -> None:
+        self.role = "edge"
+        self.instance_id = instance_id
+        self.topology = SimpleNamespace(frontend_digest=deployment)
+
+
+def _hold_other_lease(run_dir: Path, name: str) -> int:
+    path = run_dir / f"{log_file._RUN_LEASE_PREFIX}{name}"
+    fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o644)
+    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    return fd
+
+
+def test_active_deployment_shares_one_run_directory(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    """Another instance of the same deployment joins the active run directory."""
+    monkeypatch.setattr(log_file, "LOG_DIR", str(tmp_path))
+    monkeypatch.delenv(log_file.RUN_STAMP_ENV, raising=False)
+    log_file._release_run_lease()
+    config = _DeploymentConfig("deployment-a")
+    other_fd: int | None = None
+    try:
+        first = log_file.init_lwd_run_stamp(config)
+        run_dir = tmp_path / first
+        deployment_file = run_dir / log_file._RUN_DEPLOYMENT_FILE
+        assert deployment_file.read_text() == "deployment-a"
+
+        other_fd = _hold_other_lease(run_dir, "other-container")
+        log_file._release_run_lease()
+        monkeypatch.delenv(log_file.RUN_STAMP_ENV, raising=False)
+        assert log_file.init_lwd_run_stamp(config) == first
+
+        os.close(other_fd)
+        other_fd = None
+        log_file._release_run_lease()
+        monkeypatch.delenv(log_file.RUN_STAMP_ENV, raising=False)
+        assert log_file.init_lwd_run_stamp(config) != first
+    finally:
+        if other_fd is not None:
+            os.close(other_fd)
+        log_file._release_run_lease()
+        os.environ.pop(log_file.RUN_STAMP_ENV, None)
+
+
+def test_active_runs_of_different_deployments_stay_apart(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    """A deployment joins only the run directory carrying its own key."""
+    monkeypatch.setattr(log_file, "LOG_DIR", str(tmp_path))
+    monkeypatch.delenv(log_file.RUN_STAMP_ENV, raising=False)
+    log_file._release_run_lease()
+    config_a = _DeploymentConfig("deployment-a")
+    config_b = _DeploymentConfig("deployment-b")
+    lease_a: int | None = None
+    try:
+        stamp_a = log_file.init_lwd_run_stamp(config_a)
+        run_a = tmp_path / stamp_a
+        lease_a = _hold_other_lease(run_a, "a")
+        log_file._release_run_lease()
+
+        monkeypatch.delenv(log_file.RUN_STAMP_ENV, raising=False)
+        stamp_b = log_file.init_lwd_run_stamp(config_b)
+        assert stamp_b != stamp_a
+        deployment_b = tmp_path / stamp_b / log_file._RUN_DEPLOYMENT_FILE
+        assert deployment_b.read_text() == "deployment-b"
+
+        log_file._release_run_lease()
+        monkeypatch.delenv(log_file.RUN_STAMP_ENV, raising=False)
+        assert log_file.init_lwd_run_stamp(config_a) == stamp_a
+    finally:
+        if lease_a is not None:
+            os.close(lease_a)
+        log_file._release_run_lease()
+        os.environ.pop(log_file.RUN_STAMP_ENV, None)
+
+
+def test_partial_file_cleanup_only_touches_own_base(tmp_path: Path) -> None:
+    """One instance's startup cannot delete another instance's compressor work."""
+    own = tmp_path / "lwd-edge-i0-host.0001.log.gz.tmp"
+    other = tmp_path / "lwd-edge-i1-host.0001.log.gz.tmp"
+    own.write_text("x")
+    other.write_text("x")
+
+    log_file._discard_partial_files(tmp_path, "lwd-edge-i0-host")
+
+    assert not own.exists()
+    assert other.exists()
+
+
+def test_leased_run_directory_is_never_deleted(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    """Retention keeps a run whose instances are alive but temporarily quiet."""
+    monkeypatch.setattr(log_file, "RUN_DIR_MIN_AGE_S", 0)
+    runs = []
+    for stamp in (
+        "20260101T000000",
+        "20260102T000000",
+        "20260103T000000",
+        "20260104T000000",
+    ):
+        run = tmp_path / stamp
+        run.mkdir()
+        (run / "lwd-edge-i0-host.log").write_text("x")
+        runs.append(run)
+    lease = _hold_other_lease(runs[0], "alive")
+    try:
+        log_file._drop_old_runs(tmp_path, "20260104T000000", keep=3)
+        assert all(run.exists() for run in runs)
+    finally:
+        os.close(lease)
+
+    log_file._drop_old_runs(tmp_path, "20260104T000000", keep=3)
+    assert not runs[0].exists()
+    assert len(list(tmp_path.iterdir())) == 3
+
+
+def test_lwd_run_directory_resolves_without_sink(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    """The frontend resolves the shared run directory before any sink exists."""
+    monkeypatch.setattr(log_file, "LOG_DIR", str(tmp_path))
+    monkeypatch.delenv(log_file.RUN_STAMP_ENV, raising=False)
+    log_file._release_run_lease()
+    config = _DeploymentConfig("deployment-a", instance_id=2)
+    try:
+        run_dir = log_file.lwd_run_directory(config)
+        assert run_dir is not None
+        assert Path(run_dir).name == os.environ[log_file.RUN_STAMP_ENV]
+        assert Path(run_dir).is_dir()
+        assert log_file.lwd_instance_tag(config) == (
+            f"edge-i2-{socket.gethostname()}"
+        )
+    finally:
+        log_file._release_run_lease()
+        os.environ.pop(log_file.RUN_STAMP_ENV, None)

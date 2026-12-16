@@ -15,6 +15,7 @@ and puts the text on a bounded queue, so no caller waits for the disk.
 
 import atexit
 import contextlib
+import errno
 import fcntl
 import gzip
 import logging
@@ -26,8 +27,9 @@ import socket
 import sys
 import threading
 import time
+import uuid
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import IO, TYPE_CHECKING
 
@@ -110,6 +112,15 @@ _LWD_MARK = "[Lwd] "
 _RUN_STAMP_RE = re.compile(r"^\d{8}T\d{6}$")
 """Shape of a service start directory; anything else below `LOG_DIR` is left."""
 
+_RUN_LOCK_FILE = ".lwd-run.lock"
+"""Serializes choosing or joining the active run directory of a deployment."""
+
+_RUN_DEPLOYMENT_FILE = ".lwd-deployment"
+"""Deployment key stored inside a run directory to keep deployments apart."""
+
+_RUN_LEASE_PREFIX = ".lwd-lease-"
+"""Per-process lease files; the held flock marks a run directory as active."""
+
 _IN_FLIGHT_STATES = (".pending", ".gz.tmp")
 """Rotated files still waiting for the compressor; never counted or deleted."""
 
@@ -181,13 +192,156 @@ def _run_stamp() -> str:
     return os.environ.get(RUN_STAMP_ENV) or _timestamp_compact()
 
 
-def init_lwd_run_stamp() -> str:
+_run_lease_fd: int | None = None
+
+
+def _release_run_lease() -> None:
+    global _run_lease_fd
+    if _run_lease_fd is not None:
+        with contextlib.suppress(OSError):
+            os.close(_run_lease_fd)
+        _run_lease_fd = None
+
+
+def _discard_inherited_run_lease() -> None:
+    """Drop the child's copy of the lease; the parent keeps the lock held."""
+    _release_run_lease()
+
+
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_discard_inherited_run_lease)
+
+
+def _deployment_key(lwd_config: "LwdConfig | None") -> str:
+    topology = getattr(lwd_config, "topology", None)
+    return str(getattr(topology, "frontend_digest", "") or "")
+
+
+def _acquire_run_lease(run_dir: Path, role: str, instance_id: object) -> None:
+    global _run_lease_fd
+    _release_run_lease()
+    name = (
+        f"{_RUN_LEASE_PREFIX}{role}-i{instance_id}-"
+        f"{socket.gethostname()}-{os.getpid()}-{uuid.uuid4().hex[:8]}"
+    )
+    fd = os.open(run_dir / name, os.O_CREAT | os.O_RDWR, 0o644)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        os.close(fd)
+        raise
+    _run_lease_fd = fd
+
+
+def _run_has_live_lease(directory: Path) -> bool:
+    """Whether another live process still holds a lease in `directory`."""
+    try:
+        leases = sorted(directory.glob(f"{_RUN_LEASE_PREFIX}*"))
+    except OSError:
+        return False
+    for lease in leases:
+        try:
+            fd = os.open(lease, os.O_RDONLY)
+        except OSError:
+            continue
+        live = False
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            live = exc.errno in (errno.EACCES, errno.EAGAIN)
+        else:
+            with contextlib.suppress(OSError):
+                fcntl.flock(fd, fcntl.LOCK_UN)
+        finally:
+            with contextlib.suppress(OSError):
+                os.close(fd)
+        if live:
+            return True
+    return False
+
+
+def _choose_new_run_stamp(log_dir: Path) -> str:
+    current = datetime.strptime(_timestamp_compact(), "%Y%m%dT%H%M%S")
+    while True:
+        candidate = current.strftime("%Y%m%dT%H%M%S")
+        if not (log_dir / candidate).exists():
+            return candidate
+        current += timedelta(seconds=1)
+
+
+def _write_deployment_key(run_dir: Path, key: str) -> None:
+    target = run_dir / _RUN_DEPLOYMENT_FILE
+    temp = run_dir / f"{_RUN_DEPLOYMENT_FILE}.{os.getpid()}.{uuid.uuid4().hex}.tmp"
+    temp.write_text(key, encoding="utf-8")
+    os.replace(temp, target)
+
+
+def _read_deployment_key(run_dir: Path) -> str | None:
+    try:
+        return (run_dir / _RUN_DEPLOYMENT_FILE).read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+
+
+def _resolve_shared_run_stamp(lwd_config: "LwdConfig | None") -> str:
+    """Join the active run of the same deployment, or start a new one.
+
+    Instances of one deployment run in separate containers/processes, so a
+    local clock cannot make them agree on a directory. They share `LOG_DIR`
+    instead: a global flock serializes the choice, and each live process keeps
+    a lease file locked for its lifetime. The lock disappears with the process,
+    so a later deployment never joins a directory whose instances are gone.
+    """
+    log_dir = Path(LOG_DIR)
+    log_dir.mkdir(parents=True, exist_ok=True)
+    deployment = _deployment_key(lwd_config)
+    lock_fd = os.open(log_dir / _RUN_LOCK_FILE, os.O_CREAT | os.O_RDWR, 0o644)
+    try:
+        fcntl.flock(lock_fd, fcntl.LOCK_EX)
+        runs = sorted(
+            (
+                path
+                for path in log_dir.iterdir()
+                if path.is_dir() and _RUN_STAMP_RE.match(path.name)
+            ),
+            key=lambda path: path.name,
+            reverse=True,
+        )
+        stamp: str | None = None
+        for run_dir in runs:
+            if (
+                _read_deployment_key(run_dir) == deployment
+                and _run_has_live_lease(run_dir)
+            ):
+                stamp = run_dir.name
+                break
+        if stamp is None:
+            stamp = _choose_new_run_stamp(log_dir)
+            run_dir = log_dir / stamp
+            run_dir.mkdir(parents=True, exist_ok=True)
+            _write_deployment_key(run_dir, deployment)
+        _acquire_run_lease(
+            log_dir / stamp,
+            str(getattr(lwd_config, "role", "instance")),
+            getattr(lwd_config, "instance_id", "unknown"),
+        )
+        return stamp
+    finally:
+        with contextlib.suppress(OSError):
+            fcntl.flock(lock_fd, fcntl.LOCK_UN)
+        with contextlib.suppress(OSError):
+            os.close(lock_fd)
+
+
+def init_lwd_run_stamp(lwd_config: "LwdConfig | None" = None) -> str:
     """Stamp the service start once, before any engine core or worker exists.
 
     The frontend calls this and the children inherit the variable, so one
-    service run writes into one directory. A later call keeps the first stamp,
-    which is what an engine restarted inside the same frontend needs: it lands
-    in the same directory as the run it replaced leaves untouched.
+    service run writes into one directory. Separate instances of one deployment
+    share `LOG_DIR` and coordinate the stamp there, so all instances on a host
+    land in the same run directory. A later call keeps the first stamp, which
+    is what an engine restarted inside the same frontend needs: it lands in the
+    same directory as the run it replaced leaves untouched.
 
     Returns:
         The stamp, in `%Y%m%dT%H%M%S` form.
@@ -195,7 +349,17 @@ def init_lwd_run_stamp() -> str:
     """
     stamp = os.environ.get(RUN_STAMP_ENV)
     if stamp is None:
-        stamp = _timestamp_compact()
+        if lwd_config is not None:
+            try:
+                stamp = _resolve_shared_run_stamp(lwd_config)
+            except OSError as exc:
+                _warn_console(
+                    f"shared LWD run directory unavailable, "
+                    f"falling back to a local stamp: {exc}"
+                )
+                stamp = _timestamp_compact()
+        else:
+            stamp = _timestamp_compact()
         os.environ[RUN_STAMP_ENV] = stamp
     return stamp
 
@@ -558,7 +722,9 @@ class LwdLogFileSink:
         try:
             self._spec.directory.mkdir(parents=True, exist_ok=True)
             if self._is_owner:
-                _discard_partial_files(self._spec.directory)
+                _discard_partial_files(
+                    self._spec.directory, self._spec.file_base(self._host)
+                )
                 _drop_old_runs(self._spec.log_dir, self._spec.run_stamp, MAX_RUN_DIRS)
         except OSError as exc:
             _warn_console(
@@ -710,9 +876,15 @@ class LwdLogFileHandler(logging.Handler):
             self.handleError(record)
 
 
-def _discard_partial_files(directory: Path) -> None:
-    """Drop half-written compressed files; they can never be read back."""
+def _discard_partial_files(directory: Path, file_base: str | None = None) -> None:
+    """Drop half-written compressed files; they can never be read back.
+
+    A shared run directory holds one file base per instance, so cleanup only
+    touches the caller's own base and never another instance's compressor.
+    """
     for path in directory.iterdir():
+        if file_base is not None and not path.name.startswith(f"{file_base}."):
+            continue
         parsed = _parse_file_name(path.name)
         if parsed is not None and parsed.state == ".gz.tmp":
             path.unlink(missing_ok=True)
@@ -730,8 +902,9 @@ def _newest_mtime(directory: Path) -> float:
 def _drop_old_runs(log_dir: Path, current: str, keep: int) -> None:
     """Delete the start directories older than the newest `keep` ones.
 
-    The current run directory and any directory touched recently are skipped:
-    another process of that run may still be writing there.
+    The current run directory, any directory touched recently and any directory
+    whose instances still hold leases are skipped: another process of that run
+    may still be writing there even if it logged nothing for a while.
     """
     runs = sorted(
         path
@@ -745,7 +918,11 @@ def _drop_old_runs(log_dir: Path, current: str, keep: int) -> None:
     for path in runs:
         if excess <= 0:
             return
-        if path.name == current or _newest_mtime(path) > deadline:
+        if (
+            path.name == current
+            or _run_has_live_lease(path)
+            or _newest_mtime(path) > deadline
+        ):
             continue
         shutil.rmtree(path, ignore_errors=True)
         excess -= 1
@@ -775,6 +952,7 @@ def configure_lwd_log_file(lwd_config: "LwdConfig | None", process_kind: str) ->
             f"Unknown LWD log process kind {process_kind!r}; "
             f"expected one of {PROCESS_KINDS}."
         )
+    init_lwd_run_stamp(lwd_config)
     sink = LwdLogFileSink(
         LwdLogFileSpec(
             log_dir=Path(LOG_DIR),
@@ -813,9 +991,44 @@ def lwd_log_file_path() -> str | None:
     return str(path) if path is not None else None
 
 
+def lwd_run_directory(lwd_config: "LwdConfig | None" = None) -> str | None:
+    """Run directory this process writes to, or None when it has no LWD config.
+
+    A process with a running file sink already knows its directory. Earlier in
+    the frontend, before any sink exists, passing `lwd_config` resolves the
+    shared deployment directory so the other file logs of this deployment can
+    join it from the start.
+    """
+    if not LOG_FILE_ENABLED:
+        return None
+    if _sink is not None:
+        return str(_sink._spec.run_directory)
+    if lwd_config is None:
+        return None
+    stamp = init_lwd_run_stamp(lwd_config)
+    return str(Path(LOG_DIR) / stamp)
+
+
+def lwd_instance_tag(lwd_config: "LwdConfig | None" = None) -> str | None:
+    """Identity shared by every process of one service instance, if known.
+
+    It names files that live in the shared run directory, so processes of
+    different instances in separate containers never pick the same name.
+    """
+    if _sink is not None:
+        spec = _sink._spec
+        return f"{spec.role}-i{spec.instance_id}-{socket.gethostname()}"
+    if lwd_config is None:
+        return None
+    role = str(getattr(lwd_config, "role", "instance"))
+    instance_id = getattr(lwd_config, "instance_id", "unknown")
+    return f"{role}-i{instance_id}-{socket.gethostname()}"
+
+
 def shutdown_lwd_log_file() -> None:
     """Drain the queue, flush, close the file and stop the background threads."""
     global _sink
     sink, _sink = _sink, None
     if sink is not None:
         sink.close()
+    _release_run_lease()

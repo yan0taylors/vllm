@@ -258,7 +258,7 @@ class CoreEngineProcManager:
         self._request_shutdown_timeout = vllm_config.shutdown_timeout
         # One service start, one run directory: stamp it before the engine cores
         # below are spawned, so they and their workers inherit the same stamp.
-        init_lwd_run_stamp()
+        init_lwd_run_stamp(getattr(vllm_config, "lwd_config", None))
         context = get_mp_context()
         coordination = getattr(
             getattr(vllm_config, "lwd_config", None), "coordination", None
