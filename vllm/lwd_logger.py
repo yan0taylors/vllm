@@ -4,8 +4,8 @@
 
 Provides `lwd_logger`, a drop-in replacement for `vllm.logger.logger` whose
 level is controlled by VLLM_LWD_LOG_LEVEL instead of VLLM_LOGGING_LEVEL.
-Every console message is prefixed with "[Lwd] "; the prefix sits in the format
-string, so a handler that also serves the vLLM logger stays unmarked.
+Every lwd message carries "[Lwd] " right before its text; the mark sits in the
+format string, so a handler that also serves the vLLM logger stays unmarked.
 
 `lwd_file_logger` selects individual records for the file log: a call site that
 uses it gets the record in the file, while `lwd_logger` keeps only its WARNING
@@ -22,8 +22,8 @@ from vllm.logging_utils import ColoredFormatter, NewLineFormatter
 _LWD_MARK = "[Lwd] "
 _FORMAT = (
     f"{envs.VLLM_LOGGING_PREFIX}(%(vllm_process_name)s pid=%(process)d) "
-    f"{_LWD_MARK}%(levelname)s %(asctime)s "
-    "[%(fileinfo)s:%(lineno)d] %(message)s"
+    "%(levelname)s %(asctime)s "
+    f"[%(fileinfo)s:%(lineno)d] {_LWD_MARK}%(message)s"
 )
 _DATE_FORMAT = "%m-%d %H:%M:%S"
 
@@ -79,9 +79,9 @@ def init_lwd_logger(
     Similar to `vllm.logger.init_logger`, callers pass their module name (e.g.
     `__name__`) to obtain a logger. By default both the logger and its handler
     use VLLM_LWD_LOG_LEVEL, which is independent of VLLM_LOGGING_LEVEL. Every
-    console message is prefixed with "[Lwd] ". Set VLLM_LWD_LOG_LEVEL to one of
-    disable/debug/info/warning/error/critical (default: disable, which prints
-    nothing).
+    message carries "[Lwd] " right before its text. Set VLLM_LWD_LOG_LEVEL to
+    one of disable/debug/info/warning/error/critical (default: disable, which
+    prints nothing).
 
     Args:
         name: Logger name.
