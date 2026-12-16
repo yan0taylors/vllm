@@ -12,12 +12,14 @@ from typing import Any
 import pytest
 
 import vllm.lwd_log_file as log_file
+from vllm.logger import _FORMAT as _VLLM_FORMAT
 from vllm.lwd_log_file import (
     LwdLogFileHandler,
     LwdLogFileSink,
     LwdLogFileSpec,
     _drop_old_runs,
 )
+from vllm.lwd_logger import _FORMAT as _LWD_FORMAT
 from vllm.lwd_logger import attach_lwd_log_file_handlers
 
 RUN_STAMP = "20260101T000000"
@@ -205,9 +207,9 @@ def test_file_holds_lwd_and_vllm_warnings_only(tmp_path: Path) -> None:
     lwd_logger = logging.getLogger("vllm.lwd")
     lwd_file_logger = logging.getLogger("vllm.lwd.file")
     handlers = [
-        LwdLogFileHandler(sink, log_file.LWD_FILE_LEVEL, "[lwd] "),
-        LwdLogFileHandler(sink, log_file.VLLM_FILE_LEVEL, ""),
-        LwdLogFileHandler(sink, log_file.LWD_FILE_LOGGER_LEVEL, "[lwd] "),
+        LwdLogFileHandler(sink, log_file.LWD_FILE_LEVEL, _LWD_FORMAT),
+        LwdLogFileHandler(sink, log_file.VLLM_FILE_LEVEL, _VLLM_FORMAT),
+        LwdLogFileHandler(sink, log_file.LWD_FILE_LOGGER_LEVEL, _LWD_FORMAT),
     ]
     previous = (vllm_logger.level, lwd_logger.level, lwd_file_logger.level)
     attach_lwd_log_file_handlers(*handlers)

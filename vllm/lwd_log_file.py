@@ -31,6 +31,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import IO, TYPE_CHECKING
 
+from vllm.logging_utils.formatter import NewLineFormatter
+
 if TYPE_CHECKING:
     from vllm.config.lwd import LwdConfig
 
@@ -57,6 +59,9 @@ LWD_FILE_LOGGER_LEVEL = logging.INFO
 
 VLLM_FILE_LEVEL = logging.WARNING
 """Level of the vLLM records written to the same file."""
+
+CONSOLE_DATE_FORMAT = "%m-%d %H:%M:%S"
+"""Timestamp shape of the console formatter, so a file line reads the same."""
 
 QUEUE_SIZE = 8192
 """Bounded queue between the business threads and the writer thread."""
@@ -161,6 +166,11 @@ def _timestamp() -> str:
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
 
+def _short_timestamp() -> str:
+    """Timestamp of the console layout, for lines this module writes itself."""
+    return datetime.now().strftime(CONSOLE_DATE_FORMAT)
+
+
 def _timestamp_compact() -> str:
     """Second-resolution start stamp: sortable and safe inside a file name."""
     return datetime.now().strftime("%Y%m%dT%H%M%S")
@@ -199,22 +209,23 @@ def _warn_console(message: str) -> None:
     print(f"[LWD] {message}", file=sys.stderr)
 
 
-class LwdLogFileFormatter(logging.Formatter):
-    """Record text with a millisecond timestamp and the process identity.
+class LwdLogFileFormatter(NewLineFormatter):
+    """The console line, with its header repeated on every continued line.
 
-    The "[lwd] " mark lives in the format string rather than in a filter, so the
-    vLLM records sharing the same file stay unmarked.
+    A record reads the same in the terminal and in the file, so the format
+    string of the logger it belongs to is reused. The one difference is the
+    line break: the console formatter joins continued lines with "\\r\\n" so a
+    terminal redraws the header, while a file keeps "\\n".
     """
 
-    def __init__(self, role_info: str, mark: str) -> None:
-        super().__init__(
-            f"%(asctime)s %(levelname)s [{role_info} pid=%(process)d "
-            f"thread=%(threadName)s] {mark}%(message)s %(filename)s:%(lineno)d"
-        )
+    def __init__(self, fmt: str) -> None:
+        super().__init__(fmt=fmt, datefmt=CONSOLE_DATE_FORMAT)
 
-    def formatTime(self, record: logging.LogRecord, datefmt: str | None = None) -> str:
-        second = datetime.fromtimestamp(record.created).strftime("%Y-%m-%d %H:%M:%S")
-        return f"{second}.{int(record.msecs):03d}"
+    def format(self, record: logging.LogRecord) -> str:
+        # A record made before configure_logging installed the factory carries
+        # no process name; the multiprocessing name holds the same text.
+        record.__dict__.setdefault("vllm_process_name", record.processName)
+        return super().format(record).replace("\r\n", "\n")
 
 
 class LwdLogFileWriter:
@@ -483,10 +494,6 @@ class LwdLogFileSink:
         self._lock_fd: int | None = None
 
     @property
-    def role_info(self) -> str:
-        return f"{self._spec.role}-i{self._spec.instance_id}"
-
-    @property
     def path(self) -> Path | None:
         return self._writer.path if self._writer is not None else None
 
@@ -671,9 +678,8 @@ class LwdLogFileSink:
         if not dropped:
             return
         writer.write(
-            f"{_timestamp()} WARNING [{self.role_info} pid={self._pid} "
-            f"thread={threading.current_thread().name}] {_LWD_MARK}file log queue "
-            f"full, dropped {dropped} records"
+            f"WARNING {_short_timestamp()} {_LWD_MARK}file log queue full, "
+            f"dropped {dropped} records (pid={self._pid})"
         )
 
     def _disable(self, exc: BaseException) -> None:
@@ -692,10 +698,10 @@ class LwdLogFileHandler(logging.Handler):
     object of the calling code stays referenced while the writer is busy.
     """
 
-    def __init__(self, sink: LwdLogFileSink, level: int, mark: str) -> None:
+    def __init__(self, sink: LwdLogFileSink, level: int, fmt: str) -> None:
         super().__init__(level)
         self._sink = sink
-        self.setFormatter(LwdLogFileFormatter(sink.role_info, mark))
+        self.setFormatter(LwdLogFileFormatter(fmt))
 
     def emit(self, record: logging.LogRecord) -> None:
         try:
@@ -781,12 +787,16 @@ def configure_lwd_log_file(lwd_config: "LwdConfig | None", process_kind: str) ->
     if not sink.start():
         return
     _sink = sink
+    from vllm.logger import _FORMAT as vllm_console_format
+    from vllm.lwd_logger import _FORMAT as lwd_console_format
     from vllm.lwd_logger import attach_lwd_log_file_handlers
 
+    # Each handler formats with the layout of the logger it serves, so a line in
+    # the file matches the line the console printed.
     attach_lwd_log_file_handlers(
-        LwdLogFileHandler(sink, LWD_FILE_LEVEL, _LWD_MARK),
-        LwdLogFileHandler(sink, VLLM_FILE_LEVEL, ""),
-        LwdLogFileHandler(sink, LWD_FILE_LOGGER_LEVEL, _LWD_MARK),
+        LwdLogFileHandler(sink, LWD_FILE_LEVEL, lwd_console_format),
+        LwdLogFileHandler(sink, VLLM_FILE_LEVEL, vllm_console_format),
+        LwdLogFileHandler(sink, LWD_FILE_LOGGER_LEVEL, lwd_console_format),
     )
     atexit.register(shutdown_lwd_log_file)
 
