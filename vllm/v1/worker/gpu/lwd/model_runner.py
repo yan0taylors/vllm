@@ -103,6 +103,9 @@ class LwdCloudModelRunnerMixin(GPUModelRunner):
         )
         self._install_lwd_penalties()
         self._install_lwd_model_wrapper()
+        # [itl-azy] The model state mounts its embedding phase on the runner's
+        # record, so one line carries both the native and the LWD phases.
+        self.model_state.lwd_itl = self.lwd_itl
 
     def _install_lwd_penalties(self) -> None:
         if self.sampler is None:

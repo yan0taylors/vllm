@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 
+import time
 from collections.abc import Callable
 from typing import NamedTuple, Protocol
 
@@ -8,6 +9,10 @@ import numpy as np
 import torch
 
 from vllm.config.lwd import LwdConnectionId
+from vllm.v1.lwd_control.lwd_control_diag.lwd_itl_trace import (
+    LwdEmbedTrace,
+    LwdInjTrace,
+)
 
 
 class LwdCloudBatchView(NamedTuple):
@@ -79,6 +84,36 @@ class LwdCloudInputAssembler:
         # Req-state rows the previous step's lookahead copy wrote. They are the
         # only rows that can go stale, so a decode step clears none of them.
         self._lookahead_rows: set[int] = set()
+        # [embed-azy] Sub-phase record of one step's embedding injection.
+        self._embed_trace = LwdEmbedTrace()
+        # [inj-azy] Sub-phase record of the window inject call inside it.
+        self._inj_trace = LwdInjTrace()
+        # Cached "this is the TP leader" flag; see begin_embed_trace.
+        self._embed_log_ok: bool | None = None
+
+    def begin_embed_trace(self) -> LwdEmbedTrace:
+        """Reset this step's embedding records; log on the TP leader only.
+
+        The worker-side ``[itl-azy]`` line is also the TP leader, so one
+        ``[embed-azy]`` line pairs with it and the other ranks stay quiet.
+        """
+        if self._embed_log_ok is None:
+            self._embed_log_ok = self._is_tp_leader()
+        self._embed_trace.reset(allow=self._embed_log_ok)
+        self._inj_trace.reset(allow=self._embed_log_ok)
+        return self._embed_trace
+
+    @staticmethod
+    def _is_tp_leader() -> bool:
+        # ``_local_rank`` is the global rank, which need not be 0 on the cloud
+        # side. Gate by the TP-local rank so exactly one worker logs.
+        try:
+            from vllm.distributed.parallel_state import get_tp_group
+
+            return get_tp_group().rank_in_group == 0
+        except Exception:
+            # Single-process or CPU tests have no TP group; log from this rank.
+            return True
 
     def bind_prompt_stage(
         self,
@@ -131,11 +166,22 @@ class LwdCloudInputAssembler:
         for window in plan:
             connection = self._request_connection(window.req_id)
             grouped.setdefault(connection, []).append(window)
+        self._embed_trace.note("conns", len(grouped))
         for connection in sorted(grouped):
             plan = grouped[connection]
+            # [embed-azy] Split the window staging so a slow prefill step can be
+            # attributed to the H2D copy, the TP broadcast, or the write-back.
+            started = time.monotonic()
             staged = self._harvest_window(plan, next_prompt_embeds, view, connection)
+            self._embed_trace.lap("harvest", started)
+            started = time.monotonic()
             self._broadcast_lookahead(plan, next_prompt_embeds, view, connection)
+            self._embed_trace.lap("lookahead", started)
+            started = time.monotonic()
             self._inject_window(staged, view, inputs_embeds)
+            self._embed_trace.lap("inject", started)
+            self._inj_trace.lap("total", started)
+        self._inj_trace.emit()
 
     def prompt_plan(self, view: LwdCloudBatchView) -> list[LwdPromptWindow]:
         """Prompt rows this step takes from the remote window, per request."""
@@ -303,6 +349,9 @@ class LwdCloudInputAssembler:
         view: LwdCloudBatchView,
         inputs_embeds: torch.Tensor,
     ) -> None:
+        # [inj-azy] Split one window injection into the row copy, the buffer
+        # event bookkeeping, and the hash/Engram handling of the tail segments.
+        started = time.monotonic()
         total_rows = sum(window.rows for window in staged.plan)
         embeds = staged.device_payload[: total_rows * self.hidden_size].view(
             -1, self.hidden_size
@@ -314,13 +363,19 @@ class LwdCloudInputAssembler:
                 embeds[row : row + window.rows], non_blocking=True
             )
             row += window.rows
+        self._inj_trace.lap("copy", started)
+        started = time.monotonic()
         if staged.window_index is not None:
             used_event = torch.cuda.Event()
             used_event.record()
             self._window_used_events[staged.window_index] = used_event
         else:
             staged.device_payload.record_stream(torch.cuda.current_stream())
+        self._inj_trace.lap("event", started)
+        started = time.monotonic()
         self._inject_window_extras(staged, view)
+        self._inj_trace.lap("extras", started)
+        self._inj_trace.note("rows", total_rows)
 
     def _inject_window_extras(
         self,
