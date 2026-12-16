@@ -39,7 +39,7 @@ if TYPE_CHECKING:
 LOG_FILE_ENABLED = True
 """Engine core and worker processes write the file; the frontend never does."""
 
-LOG_DIR = "/root/lwd/logs"
+LOG_DIR = "/home/lwd/logs"
 """Root directory; every service start gets a timestamped subdirectory."""
 
 MAX_FILE_SIZE_MB = 20
