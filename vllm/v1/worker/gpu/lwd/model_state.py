@@ -121,7 +121,8 @@ class LwdCloudModelStateMixin(DefaultModelState):
             query_start_loc_np=input_batch.query_start_loc_np,
         )
         # [embed-azy] Split the ``embeds`` phase into its parts. The record logs
-        # through ``lwd_file_logger``, so it reaches the console and the file.
+        # through ``lwd_file_logger``: the file always keeps it, the console
+        # follows ``VLLM_LWD_LOG_LEVEL``.
         trace = self.lwd_input_assembler.begin_embed_trace()
         step_started = time.monotonic()
         # The plan is built once and reused by the staging step below. A decode

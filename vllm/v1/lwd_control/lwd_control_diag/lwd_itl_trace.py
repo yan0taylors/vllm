@@ -18,8 +18,8 @@ Marks land in one object per engine thread from three places:
 - the post-step hook: ``post_in`` / ``c2e_in`` / ``c2e_out`` / ``post_out``.
 
 Exactly one line is logged per step, at the end of the post-step hook. It goes
-through ``lwd_file_logger``, so the line reaches both the console and the host
-log file without depending on ``VLLM_LWD_LOG_LEVEL``.
+through ``lwd_file_logger``: the host log file always keeps it, the console
+shows it when ``VLLM_LWD_LOG_LEVEL`` allows INFO.
 
 The engine side cannot see inside the worker process, so the MRV2 runner keeps a
 second object of the same shape, :class:`LwdStepPhases`, and the worker logs it
@@ -283,8 +283,8 @@ class LwdEmbedTrace:
 
     One record is reused per step, owned by the input assembler and reset each
     time the model state enters ``prepare_inputs_embeds``. It logs a single
-    ``[embed-azy]`` line through ``lwd_file_logger``, so it lands on the console
-    and in the host log file.
+    ``[embed-azy]`` line through ``lwd_file_logger``: the host log file always
+    keeps it, the console shows it when ``VLLM_LWD_LOG_LEVEL`` allows INFO.
     """
 
     def __init__(

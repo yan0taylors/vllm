@@ -8,8 +8,9 @@ Every console message is prefixed with "[lwd] "; the prefix sits in the format
 string, so a handler that also serves the vLLM logger stays unmarked.
 
 `lwd_file_logger` selects individual records for the file log: a call site that
-uses it gets the record on the console and in the file, while `lwd_logger`
-keeps only its WARNING records in the file.
+uses it gets the record in the file, while `lwd_logger` keeps only its WARNING
+records there. Its console follows VLLM_LWD_LOG_LEVEL like `lwd_logger`; the
+file keeps these records whatever the console shows.
 """
 
 import logging
@@ -25,8 +26,8 @@ _FORMAT = (
 )
 _DATE_FORMAT = "%m-%d %H:%M:%S"
 
-_FILE_LOGGER_CONSOLE_LEVEL = logging.INFO
-"""Console level of `lwd_file_logger`, independent of VLLM_LWD_LOG_LEVEL."""
+_FILE_LOGGER_FILE_LEVEL = logging.INFO
+"""Level `lwd_file_logger` records keep in the file, whatever the console shows."""
 
 _LWD_LOG_LEVELS = {
     "DISABLE": logging.CRITICAL + 1,
@@ -50,7 +51,16 @@ def _use_color() -> bool:
     return False
 
 
-def init_lwd_logger(name: str, level: int | None = None) -> logging.Logger:
+def _env_level() -> int:
+    """Level VLLM_LWD_LOG_LEVEL selects; disable means nothing is printed."""
+    return _LWD_LOG_LEVELS.get(envs.VLLM_LWD_LOG_LEVEL, logging.CRITICAL + 1)
+
+
+def init_lwd_logger(
+    name: str,
+    level: int | None = None,
+    console_level: int | None = None,
+) -> logging.Logger:
     """Return a logger named `name`.
 
     Similar to `vllm.logger.init_logger`, callers pass their module name (e.g.
@@ -62,8 +72,11 @@ def init_lwd_logger(name: str, level: int | None = None) -> logging.Logger:
 
     Args:
         name: Logger name.
-        level: Explicit level for a logger that must not follow
-            VLLM_LWD_LOG_LEVEL, such as `lwd_file_logger`.
+        level: Explicit level of the logger itself, which decides what every
+            handler below it gets to see, such as `lwd_file_logger`. Defaults to
+            VLLM_LWD_LOG_LEVEL.
+        console_level: Level of the console handler, for a logger whose console
+            is gated separately from its other handlers. Defaults to `level`.
 
     """
     lwd_logger = logging.getLogger(name)
@@ -71,8 +84,7 @@ def init_lwd_logger(name: str, level: int | None = None) -> logging.Logger:
         return lwd_logger
 
     if level is None:
-        raw_level = envs.VLLM_LWD_LOG_LEVEL
-        level = _LWD_LOG_LEVELS.get(raw_level, logging.CRITICAL + 1)
+        level = _env_level()
     lwd_logger.setLevel(level)
     lwd_logger.propagate = False
 
@@ -80,7 +92,7 @@ def init_lwd_logger(name: str, level: int | None = None) -> logging.Logger:
         sys.stdout if envs.VLLM_LOGGING_STREAM == "ext://sys.stdout" else sys.stderr
     )
     handler = logging.StreamHandler(stream)
-    handler.setLevel(level)
+    handler.setLevel(level if console_level is None else console_level)
     formatter_cls = ColoredFormatter if _use_color() else NewLineFormatter
     handler.setFormatter(formatter_cls(fmt=_FORMAT, datefmt=_DATE_FORMAT))
 
@@ -116,5 +128,12 @@ def attach_lwd_log_file_handlers(
     logging.getLogger("vllm").addHandler(vllm_handler)
 
 
+_console_level = _env_level()
 lwd_logger = init_lwd_logger("vllm.lwd")
-lwd_file_logger = init_lwd_logger("vllm.lwd.file", _FILE_LOGGER_CONSOLE_LEVEL)
+lwd_file_logger = init_lwd_logger(
+    "vllm.lwd.file",
+    # The logger sits at the lower of the two: a record is dropped there before
+    # any handler sees it, so the console level alone would starve the file.
+    min(_console_level, _FILE_LOGGER_FILE_LEVEL),
+    console_level=_console_level,
+)
