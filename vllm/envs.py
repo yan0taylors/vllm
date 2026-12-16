@@ -42,6 +42,7 @@ if TYPE_CHECKING:
     VLLM_LOGGING_LEVEL: str = "INFO"
     VLLM_LWD_LOG_LEVEL: str = "DISABLE"
     VLLM_LWD_CLOUD_API_KEY: str | None = None
+    VLLM_LWD_FAULT_INJECTION: str = ""
     VLLM_LOGGING_PREFIX: str = ""
     VLLM_LOGGING_STREAM: str = "ext://sys.stdout"
     VLLM_LOGGING_CONFIG_PATH: str | None = None
@@ -866,6 +867,10 @@ environment_variables: dict[str, Callable[[], Any]] = {
     # Bearer token for the LWD cloud gateway. None (unset) means the edge
     # sends no Authorization header.
     "VLLM_LWD_CLOUD_API_KEY": lambda: os.getenv("VLLM_LWD_CLOUD_API_KEY"),
+    # Simulated crash of the cloud engine core, "<mode>[:<n>]": mode is abort
+    # (SIGABRT) or kill (SIGKILL), n is the request notify that triggers it
+    # (default 1). Unset keeps the engine alive.
+    "VLLM_LWD_FAULT_INJECTION": lambda: os.getenv("VLLM_LWD_FAULT_INJECTION", ""),
     # this is used for configuring the default logging stream
     "VLLM_LOGGING_STREAM": lambda: os.getenv("VLLM_LOGGING_STREAM", "ext://sys.stdout"),
     # if set, VLLM_LOGGING_PREFIX will be prepended to all log messages
@@ -2403,6 +2408,7 @@ def compile_factors() -> dict[str, object]:
         "VLLM_DO_NOT_TRACK",
         "VLLM_LOGGING_LEVEL",
         "VLLM_LWD_LOG_LEVEL",
+        "VLLM_LWD_FAULT_INJECTION",
         "VLLM_LOGGING_PREFIX",
         "VLLM_LOGGING_STREAM",
         "VLLM_LOGGING_CONFIG_PATH",

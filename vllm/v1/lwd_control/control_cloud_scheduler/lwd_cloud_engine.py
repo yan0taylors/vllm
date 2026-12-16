@@ -84,6 +84,9 @@ from vllm.v1.lwd_control.lwd_comm.lwd_messages import (
     lwd_decode_structured_outputs,
 )
 from vllm.v1.lwd_control.lwd_control_diag import LwdControlDiag, LwdItlTrace
+from vllm.v1.lwd_control.lwd_control_diag.lwd_fault_injection import (
+    lwd_inject_fault,
+)
 from vllm.v1.lwd_observability import lwd_observability
 from vllm.v1.request import Request
 
@@ -975,6 +978,7 @@ class LwdCloudEngineCoreMixin(LwdBaseEngineCore):
             notify.num_prompt_tokens,
             notify.prefix_nonce,
         )
+        lwd_inject_fault("cloud_request_notify", f"req={request_id}")
         # A coordinated MoE DP engine must let the native ADD path observe the
         # paused state and emit start_wave. Waking only this rank here suppresses
         # that notification and can leave its peers asleep for the next collective.
