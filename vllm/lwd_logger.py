@@ -26,7 +26,7 @@ _FORMAT = (
 )
 _DATE_FORMAT = "%m-%d %H:%M:%S"
 
-_FILE_LOGGER_FILE_LEVEL = logging.INFO
+_FILE_LOGGER_FILE_LEVEL = logging.DEBUG
 """Level `lwd_file_logger` records keep in the file, whatever the console shows."""
 
 _LWD_LOG_LEVELS = {
@@ -125,15 +125,18 @@ def attach_lwd_log_file_handlers(
     file_logger.addHandler(file_logger_handler)
     file_logger.setLevel(min(file_logger.level, file_logger_handler.level))
 
-    logging.getLogger("vllm").addHandler(vllm_handler)
+    vllm_logger = logging.getLogger("vllm")
+    vllm_logger.addHandler(vllm_handler)
+    vllm_level = vllm_logger.level or vllm_logger.getEffectiveLevel()
+    vllm_logger.setLevel(min(vllm_level, vllm_handler.level))
 
 
 _console_level = _env_level()
 lwd_logger = init_lwd_logger("vllm.lwd")
 lwd_file_logger = init_lwd_logger(
     "vllm.lwd.file",
-    # The logger sits at the lower of the two: a record is dropped there before
-    # any handler sees it, so the console level alone would starve the file.
-    min(_console_level, _FILE_LOGGER_FILE_LEVEL),
+    # The logger accepts every level so the file can keep all its records; the
+    # console handler alone is gated by VLLM_LWD_LOG_LEVEL.
+    _FILE_LOGGER_FILE_LEVEL,
     console_level=_console_level,
 )
