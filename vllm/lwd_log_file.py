@@ -54,7 +54,7 @@ COMPRESS = True
 LWD_FILE_LEVEL = logging.WARNING
 """Level of the unmarked LWD records written to the file."""
 
-LWD_FILE_LOGGER_LEVEL = logging.INFO
+LWD_FILE_LOGGER_LEVEL = logging.DEBUG
 """Level of the records a call site sends through `lwd_file_logger`."""
 
 VLLM_FILE_LEVEL = logging.WARNING
