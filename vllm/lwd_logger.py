@@ -4,7 +4,7 @@
 
 Provides `lwd_logger`, a drop-in replacement for `vllm.logger.logger` whose
 level is controlled by VLLM_LWD_LOG_LEVEL instead of VLLM_LOGGING_LEVEL.
-Every console message is prefixed with "[lwd] "; the prefix sits in the format
+Every console message is prefixed with "[Lwd] "; the prefix sits in the format
 string, so a handler that also serves the vLLM logger stays unmarked.
 
 `lwd_file_logger` selects individual records for the file log: a call site that
@@ -19,9 +19,10 @@ import sys
 from vllm import envs
 from vllm.logging_utils import ColoredFormatter, NewLineFormatter
 
-_LWD_MARK = "[lwd] "
+_LWD_MARK = "[Lwd] "
 _FORMAT = (
-    f"{envs.VLLM_LOGGING_PREFIX}{_LWD_MARK}%(levelname)s %(asctime)s "
+    f"{envs.VLLM_LOGGING_PREFIX}(%(vllm_process_name)s pid=%(process)d) "
+    f"{_LWD_MARK}%(levelname)s %(asctime)s "
     "[%(fileinfo)s:%(lineno)d] %(message)s"
 )
 _DATE_FORMAT = "%m-%d %H:%M:%S"
@@ -56,6 +57,14 @@ def _env_level() -> int:
     return _LWD_LOG_LEVELS.get(envs.VLLM_LWD_LOG_LEVEL, logging.CRITICAL + 1)
 
 
+class _LwdProcessNameFilter(logging.Filter):
+    """Fill the process name on records made before configure_logging."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        record.__dict__.setdefault("vllm_process_name", record.processName)
+        return True
+
+
 def init_lwd_logger(
     name: str,
     level: int | None = None,
@@ -66,7 +75,7 @@ def init_lwd_logger(
     Similar to `vllm.logger.init_logger`, callers pass their module name (e.g.
     `__name__`) to obtain a logger. By default both the logger and its handler
     use VLLM_LWD_LOG_LEVEL, which is independent of VLLM_LOGGING_LEVEL. Every
-    console message is prefixed with "[lwd] ". Set VLLM_LWD_LOG_LEVEL to one of
+    console message is prefixed with "[Lwd] ". Set VLLM_LWD_LOG_LEVEL to one of
     disable/debug/info/warning/error/critical (default: disable, which prints
     nothing).
 
@@ -93,6 +102,7 @@ def init_lwd_logger(
     )
     handler = logging.StreamHandler(stream)
     handler.setLevel(level if console_level is None else console_level)
+    handler.addFilter(_LwdProcessNameFilter())
     formatter_cls = ColoredFormatter if _use_color() else NewLineFormatter
     handler.setFormatter(formatter_cls(fmt=_FORMAT, datefmt=_DATE_FORMAT))
 

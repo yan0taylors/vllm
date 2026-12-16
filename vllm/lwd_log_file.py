@@ -105,7 +105,7 @@ _FILE_NAME_RE = re.compile(
     r"(?:\.(?P<sequence>\d+))?\.log(?P<state>\.gz\.tmp|\.gz|\.pending)?$"
 )
 
-_LWD_MARK = "[lwd] "
+_LWD_MARK = "[Lwd] "
 
 _RUN_STAMP_RE = re.compile(r"^\d{8}T\d{6}$")
 """Shape of a service start directory; anything else below `LOG_DIR` is left."""
