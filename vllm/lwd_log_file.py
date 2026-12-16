@@ -37,7 +37,7 @@ if TYPE_CHECKING:
 LOG_FILE_ENABLED = True
 """Engine core and worker processes write the file; the frontend never does."""
 
-LOG_DIR = "/root/lwd_logfiles"
+LOG_DIR = "/root/lwd/logs"
 """Root directory; every service start gets a timestamped subdirectory."""
 
 MAX_FILE_SIZE_MB = 20
@@ -83,7 +83,7 @@ covers the record it is writing while the rename happens.
 COMPRESS_MAX_WAIT_S = 5.0
 """Never wait longer than this for a stalled writer before compressing."""
 
-MAX_RUN_DIRS = 3
+MAX_RUN_DIRS = 5
 """Service start directories kept below `LOG_DIR`; the oldest run goes first."""
 
 RUN_DIR_MIN_AGE_S = 5 * 60
