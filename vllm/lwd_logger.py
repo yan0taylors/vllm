@@ -39,6 +39,10 @@ _LWD_LOG_LEVELS = {
     "CRITICAL": logging.CRITICAL,
 }
 
+_console_handlers: dict[str, logging.Handler] = {}
+"""Console handler of each lwd logger, kept so a later dictConfig that clears
+the logger's handlers cannot take the console away for good."""
+
 
 def _use_color() -> bool:
     if envs.NO_COLOR or envs.VLLM_LOGGING_COLOR == "0":
@@ -107,8 +111,16 @@ def init_lwd_logger(
     handler.setFormatter(formatter_cls(fmt=_FORMAT, datefmt=_DATE_FORMAT))
 
     lwd_logger.addHandler(handler)
+    _console_handlers[name] = handler
 
     return lwd_logger
+
+
+def _restore_console_handler(logger: logging.Logger) -> None:
+    """Put back the console handler `init_lwd_logger` gave this logger."""
+    console = _console_handlers.get(logger.name)
+    if console is not None and console not in logger.handlers:
+        logger.addHandler(console)
 
 
 def attach_lwd_log_file_handlers(
@@ -123,17 +135,29 @@ def attach_lwd_log_file_handlers(
     the lwd logger has to accept whatever the lowest of them accepts; otherwise
     a disabled console would silence the file too.
 
+    `configure_logging` may have run a dictConfig after this module was
+    imported. For a logger it does not name, dictConfig resets the level to
+    NOTSET, removes every handler and turns propagation back on. A NOTSET
+    level falls through to `vllm` (VLLM_LOGGING_LEVEL), which must not gate
+    the lwd records, so the levels here come from the levels the handlers were
+    built with, never from the logger's current level, and the console handler
+    is put back.
+
     `lwd_file_logger` never propagates, so the handler attached to it is the
     only one that sees those records: they are not duplicated on the console or
     in the file through `vllm.lwd`.
     """
     lwd_logger = logging.getLogger("vllm.lwd")
+    _restore_console_handler(lwd_logger)
     lwd_logger.addHandler(lwd_handler)
-    lwd_logger.setLevel(min(lwd_logger.level, lwd_handler.level))
+    lwd_logger.setLevel(min(_console_level, lwd_handler.level))
+    lwd_logger.propagate = False
 
     file_logger = logging.getLogger("vllm.lwd.file")
+    _restore_console_handler(file_logger)
     file_logger.addHandler(file_logger_handler)
-    file_logger.setLevel(min(file_logger.level, file_logger_handler.level))
+    file_logger.setLevel(_FILE_LOGGER_FILE_LEVEL)
+    file_logger.propagate = False
 
     vllm_logger = logging.getLogger("vllm")
     vllm_logger.addHandler(vllm_handler)
