@@ -304,9 +304,9 @@ def lwd_start_edge_discovery(
         scan_interval_s=discovery.scan_interval_s,
         missing_retry_max_seconds=discovery.missing_retry_max_seconds,
     )
-    from vllm.lwd_logger import lwd_logger
+    from vllm.lwd_logger import lwd_file_logger
 
-    lwd_logger.info(
+    lwd_file_logger.info(
         "[LWD] dynamic edge timeouts discovery_http=%.1fs "
         "handshake=%.1fs command=%.1fs release=%.1fs",
         discovery.connect_timeout,

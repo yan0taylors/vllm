@@ -49,7 +49,9 @@ def _startup_entry(param: tuple[str, str, str]) -> StartupEntry:
     scope = {
         "time": time,
         "logger": Mock(),
+        "lwd_file_logger": Mock(),
         "log_lwd_config": Mock(),
+        "configure_logging_if_needed": Mock(),
         "resolve_lwd_config": resolver,
         "LwdAPIConfig": LwdAPIConfig,
         "current_platform": SimpleNamespace(pre_register_and_update=stop),
@@ -58,7 +60,12 @@ def _startup_entry(param: tuple[str, str, str]) -> StartupEntry:
     args = SimpleNamespace(
         additional_config={},
         lwd_config=None,
-        model_config=SimpleNamespace(skip_tokenizer_init=False, multimodal_config=None),
+        model_config=SimpleNamespace(
+            skip_tokenizer_init=False,
+            multimodal_config=None,
+            is_submodel_config=False,
+        ),
+        create_logging_config=Mock(),
         _resolve_mm_encoder_only=stop,
     )
 

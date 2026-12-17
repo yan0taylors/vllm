@@ -183,9 +183,9 @@ class LwdEdgeDiscovery:
             try:
                 self._preconnect(descriptor)
             except LwdCloudDrainingError as exc:
-                from vllm.lwd_logger import lwd_logger
+                from vllm.lwd_logger import lwd_file_logger
 
-                lwd_logger.info(
+                lwd_file_logger.info(
                     "[LWD] cloud preconnect waiting cloud=%s "
                     "previous_session=%s requested_session=%s",
                     descriptor.cloud_name,
@@ -356,9 +356,9 @@ class LwdEdgeDiscovery:
         self._driver.on_ready(view)
         previous_session = self._retired_sessions.pop(descriptor.cloud_name, None)
         if previous_session is not None:
-            from vllm.lwd_logger import lwd_logger
+            from vllm.lwd_logger import lwd_file_logger
 
-            lwd_logger.info(
+            lwd_file_logger.info(
                 "[LWD] reconnect cloud=%s -old_session=%s +new_session=%s",
                 descriptor.cloud_name,
                 previous_session,
