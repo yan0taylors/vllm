@@ -5,7 +5,6 @@
 from __future__ import annotations
 
 import asyncio
-import logging
 from collections.abc import Callable
 from typing import Any
 
@@ -19,8 +18,6 @@ from .lwd_sessions import (
     LwdPrepareResponse,
     LwdSessionState,
 )
-
-logger = logging.getLogger(__name__)
 
 LwdMembershipCallback = Callable[[LwdPrepareRequest], None]
 LwdReadyCallback = Callable[[LwdDPReport], LwdPrepareResponse]
@@ -42,7 +39,9 @@ def _report_builder_result(future: asyncio.Future[None]) -> None:
     try:
         future.result()
     except Exception:  # noqa: BLE001
-        logger.exception("[LWD] asynchronous connection preparation failed")
+        from vllm.lwd_logger import lwd_logger
+
+        lwd_logger.exception("[LWD] asynchronous connection preparation failed")
 
 
 def _submit(callback: Callable[..., Any], *args: Any) -> asyncio.Future[Any]:

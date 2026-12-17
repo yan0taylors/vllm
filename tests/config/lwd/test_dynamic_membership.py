@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import ast
 import importlib.util
+import logging
 import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -28,6 +29,23 @@ assert spec is not None and spec.loader is not None
 membership = importlib.util.module_from_spec(spec)
 sys.modules[spec.name] = membership
 spec.loader.exec_module(membership)
+
+
+@pytest.fixture
+def lwd_caplog(caplog: Any) -> Any:
+    from vllm.lwd_logger import lwd_file_logger, lwd_logger
+
+    loggers = (lwd_logger, lwd_file_logger)
+    saved = [(logger, logger.level, logger.propagate) for logger in loggers]
+    for logger in loggers:
+        logger.setLevel(logging.DEBUG)
+        logger.propagate = True
+    try:
+        yield caplog
+    finally:
+        for logger, level, propagate in saved:
+            logger.setLevel(level)
+            logger.propagate = propagate
 
 
 def local_payload(role: str) -> dict[str, Any]:
@@ -539,7 +557,7 @@ def test_discovery_submits_every_dp_before_waiting_for_cloud_routes() -> None:
 
 
 def test_previous_session_drain_retries_without_backoff_and_logs_reconnect(
-    caplog: Any,
+    lwd_caplog: Any,
 ) -> None:
     old = descriptor()
     new = membership.LwdCloudDescriptor.from_dict(
@@ -561,7 +579,7 @@ def test_previous_session_drain_retries_without_backoff_and_logs_reconnect(
 
     driver = DrainingDriver()
     discovery = membership.LwdEdgeDiscovery(scanner, edge, driver)
-    with caplog.at_level("INFO"):
+    with lwd_caplog.at_level("INFO"):
         assert discovery.run_once() == ("cloud-a",)
         old_session = edge.view("cloud-a").session
         assert discovery.run_once() == ()
@@ -571,11 +589,11 @@ def test_previous_session_drain_retries_without_backoff_and_logs_reconnect(
     new_session = edge.view("cloud-a").session
     assert discovery._preconnect_failures == {}
     assert discovery._next_preconnect_at == {}
-    assert "cloud preconnect failed" not in caplog.text
-    assert "cloud preconnect waiting" in caplog.text
+    assert "cloud preconnect failed" not in lwd_caplog.text
+    assert "cloud preconnect waiting" in lwd_caplog.text
     assert (
         f"reconnect cloud=cloud-a -old_session={old_session} "
-        f"+new_session={new_session}" in caplog.text
+        f"+new_session={new_session}" in lwd_caplog.text
     )
 
 
@@ -683,7 +701,7 @@ def test_scan_failure_neither_ages_nor_removes_a_cloud() -> None:
 
 
 def test_missing_cloud_release_is_retried_after_a_driver_failure(
-    caplog: Any,
+    lwd_caplog: Any,
 ) -> None:
     old = descriptor()
     scanner = _Scanner([[old], [], [], []])
@@ -717,12 +735,12 @@ def test_missing_cloud_release_is_retried_after_a_driver_failure(
     assert edge.view("cloud-a") is not None
 
     now[0] = 31.0
-    with caplog.at_level("WARNING"):
+    with lwd_caplog.at_level("WARNING"):
         discovery.run_once()
-    assert "release failed" in caplog.text
-    assert "elapsed=" in caplog.text
-    assert "attempt=1" in caplog.text
-    assert "retry_in=1.0s" in caplog.text
+    assert "release failed" in lwd_caplog.text
+    assert "elapsed=" in lwd_caplog.text
+    assert "attempt=1" in lwd_caplog.text
+    assert "retry_in=1.0s" in lwd_caplog.text
 
     now[0] = 32.0
     discovery.run_once()
@@ -798,7 +816,7 @@ def test_missing_cloud_release_runs_in_background_and_closes_route_immediately()
         discovery.close()
 
 
-def test_preconnect_failure_uses_bounded_backoff_and_warning(caplog: Any) -> None:
+def test_preconnect_failure_uses_bounded_backoff_and_warning(lwd_caplog: Any) -> None:
     desc = descriptor()
     scanner = _Scanner([[desc], [desc], [desc]])
     edge = membership.LwdEdgeMembership("edge-a", "edge-boot-a")
@@ -824,16 +842,16 @@ def test_preconnect_failure_uses_bounded_backoff_and_warning(caplog: Any) -> Non
         retry_max_s=1.0,
     )
 
-    with caplog.at_level("WARNING"):
+    with lwd_caplog.at_level("WARNING"):
         discovery.run_once()
         discovery.run_once()
         now[0] = 2.0
         discovery.run_once()
 
     assert driver.attempts == 2
-    assert "retry_in=1.0s" in caplog.text
-    assert "elapsed=" in caplog.text
-    assert "attempt=1" in caplog.text
+    assert "retry_in=1.0s" in lwd_caplog.text
+    assert "elapsed=" in lwd_caplog.text
+    assert "attempt=1" in lwd_caplog.text
 
 
 def test_peer_liveness_timeout_is_an_independent_control_plane_setting() -> None:
@@ -945,6 +963,15 @@ def test_cloud_revoke_cannot_race_a_validated_hello_back_into_registration() -> 
         "lwd_encode_link_message": lambda reply: b"reply",
         "threading": threading,
         "lwd_logger": type(
+            "Logger",
+            (),
+            {
+                "info": lambda *args: None,
+                "warning": lambda *args: None,
+                "error": lambda *args: None,
+            },
+        )(),
+        "lwd_file_logger": type(
             "Logger",
             (),
             {

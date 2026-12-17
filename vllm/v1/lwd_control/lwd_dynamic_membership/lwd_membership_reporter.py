@@ -4,7 +4,6 @@
 
 from __future__ import annotations
 
-import logging
 import queue
 import threading
 from collections.abc import Callable, Mapping
@@ -13,8 +12,6 @@ from typing import Any
 
 from .lwd_protocol import LwdDPReport, LwdPrepareRequest
 from .lwd_sessions import LwdLocalCloud, LwdPrepareResponse, LwdSessionState
-
-logger = logging.getLogger(__name__)
 
 LwdReportSubmitter = Callable[[str, LwdDPReport], Any]
 LwdReportCompleter = Callable[[dict[str, Any]], None]
@@ -164,8 +161,10 @@ class LwdMembershipReporter:
                     report.kind, LwdDPReport(report.request, report.dp_idx)
                 )
             except Exception as exc:  # noqa: BLE001
+                from vllm.lwd_logger import lwd_logger
+
                 error = str(exc)
-                logger.warning(
+                lwd_logger.warning(
                     "[LWD] DP membership report failed kind=%s dp=%d: %s",
                     report.kind,
                     report.dp_idx,
@@ -182,4 +181,6 @@ class LwdMembershipReporter:
             try:
                 self._complete(command)
             except Exception:  # noqa: BLE001
-                logger.exception("[LWD] membership report acknowledgement was lost")
+                from vllm.lwd_logger import lwd_logger
+
+                lwd_logger.exception("[LWD] membership report acknowledgement was lost")

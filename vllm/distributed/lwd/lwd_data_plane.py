@@ -10,7 +10,7 @@ import threading
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from vllm.logger import logger
+from vllm.lwd_logger import lwd_logger
 from vllm.v1.lwd_observability import lwd_observability
 
 from .lwd_transfer_future import LwdTransferFuture
@@ -126,7 +126,7 @@ class LwdDataPlane:
             queue = self._queues.get(key)
             self._pending_skips.pop(key, None)
         if queue is None:
-            logger.error(
+            lwd_logger.error(
                 "[LWD] reset_channel_seqno MISS: no %s %s queue for %s",
                 channel_type.value,
                 op,
@@ -159,7 +159,9 @@ class LwdDataPlane:
                     self._pending_skips.pop(key, None)
         for queue in queues:
             queue.abort(error)
-        logger.warning("[LWD] aborted data-plane connection %s: %r", connection, error)
+        lwd_logger.warning(
+            "[LWD] aborted data-plane connection %s: %r", connection, error
+        )
 
     def shutdown(self, timeout: float | None = None) -> None:
         with self._lock:
@@ -177,7 +179,7 @@ class LwdDataPlane:
                 self._pending_skips.clear()
                 self._failed_connections.clear()
                 self._shutting_down = False
-        logger.info("[lwd-comm] service shut down")
+        lwd_logger.info("[lwd-comm] service shut down")
 
     def _make_queue(self, request: LwdTransferRequest) -> LwdBaseTransferQueue:
         if _queue_factory is None:
