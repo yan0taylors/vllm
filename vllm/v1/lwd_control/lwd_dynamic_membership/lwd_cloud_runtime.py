@@ -4,14 +4,11 @@
 
 from __future__ import annotations
 
-import logging
 import time
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from .lwd_protocol import LwdConnectionKey, LwdPrepareRequest
-
-logger = logging.getLogger(__name__)
 
 
 class LwdCloudRuntimeAdapter(Protocol):
@@ -193,7 +190,9 @@ class LwdCloudMembershipRuntime:
                 if connection.draining:
                     continue
                 connection.draining = True
-                logger.warning(
+                from vllm.lwd_logger import lwd_logger
+
+                lwd_logger.warning(
                     "[LWD] dynamic cloud peer timed out: %s after %.1fs",
                     key,
                     self._peer_liveness_timeout_s,
@@ -231,7 +230,9 @@ class LwdCloudMembershipRuntime:
             else:
                 connection.report_pending = True
         except Exception:
-            logger.exception("[LWD] dynamic cloud connection is not READY: %s", key)
+            from vllm.lwd_logger import lwd_logger
+
+            lwd_logger.exception("[LWD] dynamic cloud connection is not READY: %s", key)
 
     def _drain(self, key: LwdConnectionKey) -> None:
         connection = self._connections.get(key)
@@ -263,4 +264,8 @@ class LwdCloudMembershipRuntime:
             else:
                 connection.report_pending = True
         except Exception:
-            logger.exception("[LWD] dynamic cloud connection stays DRAINING: %s", key)
+            from vllm.lwd_logger import lwd_logger
+
+            lwd_logger.exception(
+                "[LWD] dynamic cloud connection stays DRAINING: %s", key
+            )

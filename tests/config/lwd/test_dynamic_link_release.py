@@ -42,6 +42,7 @@ def comm_modules(monkeypatch: pytest.MonkeyPatch) -> tuple[Any, Any, Any]:
     logger = types.ModuleType("vllm.lwd_logger")
     logger.init_lwd_logger = lambda name: _Logger()
     logger.lwd_logger = _Logger()
+    logger.lwd_file_logger = _Logger()
     monkeypatch.setitem(sys.modules, logger.__name__, logger)
     network = types.ModuleType("vllm.utils.network_utils")
     network.is_valid_ipv6_address = lambda host: ":" in host

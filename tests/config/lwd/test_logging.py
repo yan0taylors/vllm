@@ -82,6 +82,7 @@ def test_log_contains_complete_selected_config_without_reading_key_contents(
         "connect_timeout",
         "probe_timeout",
         "enforce_mm_abi_match",
+        "source_ip",
     }
     assert parsed["instance_id"] == "cloud-0"
     assert result["cloud_cards"] == {"0": 8}
