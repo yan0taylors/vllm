@@ -788,6 +788,7 @@ def configure_lwd_log_file(lwd_config: "LwdConfig | None", process_kind: str) ->
         return
     _sink = sink
     from vllm.logger import _FORMAT as vllm_console_format
+    from vllm.lwd_logger import _FILE_LOGGER_FORMAT as lwd_file_console_format
     from vllm.lwd_logger import _FORMAT as lwd_console_format
     from vllm.lwd_logger import attach_lwd_log_file_handlers
 
@@ -796,7 +797,7 @@ def configure_lwd_log_file(lwd_config: "LwdConfig | None", process_kind: str) ->
     attach_lwd_log_file_handlers(
         LwdLogFileHandler(sink, LWD_FILE_LEVEL, lwd_console_format),
         LwdLogFileHandler(sink, VLLM_FILE_LEVEL, vllm_console_format),
-        LwdLogFileHandler(sink, LWD_FILE_LOGGER_LEVEL, lwd_console_format),
+        LwdLogFileHandler(sink, LWD_FILE_LOGGER_LEVEL, lwd_file_console_format),
     )
     atexit.register(shutdown_lwd_log_file)
 

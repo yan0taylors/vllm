@@ -25,6 +25,11 @@ _FORMAT = (
     "%(levelname)s %(asctime)s "
     f"[%(fileinfo)s:%(lineno)d] {_LWD_MARK}%(message)s"
 )
+_FILE_LOGGER_FORMAT = (
+    f"{envs.VLLM_LOGGING_PREFIX}(%(vllm_process_name)s pid=%(process)d) "
+    "%(levelname)s %(asctime)s "
+    "[%(fileinfo)s:%(lineno)d] %(message)s"
+)
 _DATE_FORMAT = "%m-%d %H:%M:%S"
 
 _FILE_LOGGER_FILE_LEVEL = logging.DEBUG
@@ -73,6 +78,7 @@ def init_lwd_logger(
     name: str,
     level: int | None = None,
     console_level: int | None = None,
+    fmt: str = _FORMAT,
 ) -> logging.Logger:
     """Return a logger named `name`.
 
@@ -108,7 +114,7 @@ def init_lwd_logger(
     handler.setLevel(level if console_level is None else console_level)
     handler.addFilter(_LwdProcessNameFilter())
     formatter_cls = ColoredFormatter if _use_color() else NewLineFormatter
-    handler.setFormatter(formatter_cls(fmt=_FORMAT, datefmt=_DATE_FORMAT))
+    handler.setFormatter(formatter_cls(fmt=fmt, datefmt=_DATE_FORMAT))
 
     lwd_logger.addHandler(handler)
     _console_handlers[name] = handler
@@ -173,4 +179,6 @@ lwd_file_logger = init_lwd_logger(
     # console handler alone is gated by VLLM_LWD_LOG_LEVEL.
     _FILE_LOGGER_FILE_LEVEL,
     console_level=_console_level,
+    # No automatic mark: a call site that wants one puts it in the message.
+    fmt=_FILE_LOGGER_FORMAT,
 )
