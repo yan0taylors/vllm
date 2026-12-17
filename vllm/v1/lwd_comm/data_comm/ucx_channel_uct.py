@@ -72,7 +72,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from vllm.logger import init_logger
-from vllm.lwd_logger import lwd_logger
+from vllm.lwd_logger import lwd_file_logger, lwd_logger
 from vllm.v1.lwd_comm.data_comm import sock as _sock
 from vllm.v1.lwd_comm.data_comm.uct import _UCS_OK
 from vllm.v1.lwd_comm.data_comm.uct_link import (
@@ -779,7 +779,7 @@ class LwdUcxChannel:
         # every stage below logs its own completion, and the except logs
         # the full traceback: the supervisor retries silently otherwise
         # and a half-built link leaves no trace of WHY
-        lwd_logger.info(
+        lwd_file_logger.info(
             "[ucx-chan][hs] %s: building link towards %s:%d",
             self._name,
             host,
@@ -798,7 +798,7 @@ class LwdUcxChannel:
             if self._cfg_traffic_class is not None:
                 _sock.c_set_tos(fd, self._cfg_traffic_class)
             _sock.c_connect_timeout(fd, host, port, self._hs_timeout_s)
-            lwd_logger.info(
+            lwd_file_logger.info(
                 "[ucx-chan][hs] %s: TCP connected to %s:%d",
                 self._name,
                 host,
@@ -815,7 +815,7 @@ class LwdUcxChannel:
                 link.caps_blob,
             )
             _sock.c_send_bytes(fd, mine)
-            lwd_logger.info(
+            lwd_file_logger.info(
                 "[ucx-chan][hs] %s: hello sent (%d bytes, %d slots)",
                 self._name,
                 len(mine),
@@ -827,7 +827,7 @@ class LwdUcxChannel:
                 hdr, self._block_bytes, self._token
             )
             caps = _hs_recv_exact(fd, caps_len) if caps_len else b""
-            lwd_logger.info(
+            lwd_file_logger.info(
                 "[ucx-chan][hs] %s: peer hello parsed (max_msg=%d "
                 "session=%d n_slots=%d caps_len=%d am_max %d->%d)",
                 self._name,
@@ -845,7 +845,7 @@ class LwdUcxChannel:
             # the body starts after the fixed header: the peer's
             # pack_addresses() blob is the first part of the caps
             link.connect_peer(caps)
-            lwd_logger.info(
+            lwd_file_logger.info(
                 "[ucx-chan][hs] %s: uct_ep_connect_to_ep done -- link up",
                 self._name,
             )
@@ -890,7 +890,7 @@ class LwdUcxChannel:
                 hdr, self._block_bytes, self._token
             )
             caps = _hs_recv_exact(fd, caps_len) if caps_len else b""
-            lwd_logger.info(
+            lwd_file_logger.info(
                 "[ucx-chan][hs] %s: peer hello parsed (serve: max_msg=%d "
                 "session=%d n_slots=%d caps_len=%d am_max %d->%d)",
                 self._name,
@@ -915,7 +915,7 @@ class LwdUcxChannel:
             link.peer_am_max = peer_am
             link.set_peer_caps(n_slots, caps)
             link.connect_peer(caps)
-            lwd_logger.info(
+            lwd_file_logger.info(
                 "[ucx-chan][hs] %s: uct_ep_connect_to_ep done -- link up (serve)",
                 self._name,
             )
@@ -1046,7 +1046,7 @@ class LwdUcxChannel:
                 tag, addr, rkey_len = _tgt_hdr_parse(hdr)
                 rkey = _hs_recv_exact(fd, rkey_len) if rkey_len else b""
                 link.add_peer_target(tag, addr, rkey)
-                lwd_logger.info(
+                lwd_file_logger.info(
                     "[ucx-chan][tgt] %s peer target tag=%d addr=%#x "
                     "(direct put enabled)",
                     self._name,
