@@ -6,4 +6,9 @@ from vllm.v1.lwd_control.lwd_control_diag.lwd_control_diag import (
     LwdControlDiag,
 )
 
-__all__ = ["LwdControlDiag"]
+from vllm.v1.lwd_control.lwd_control_diag.lwd_itl_trace import (
+    LwdStepPhases,
+    lwd_step_phase,
+)
+
+__all__ = ["LwdControlDiag", "LwdStepPhases", "lwd_step_phase"]

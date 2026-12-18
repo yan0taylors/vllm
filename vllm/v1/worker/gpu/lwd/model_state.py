@@ -10,6 +10,10 @@ import torch
 from vllm.config import VllmConfig
 from vllm.config.lwd import LwdConnectionId
 from vllm.v1.core.sched.output import NewRequestData
+from vllm.v1.lwd_control.lwd_control_diag.lwd_itl_trace import (
+    LwdStepPhases,
+    lwd_step_phase,
+)
 from vllm.v1.worker.gpu.input_batch import InputBatch
 from vllm.v1.worker.gpu.lwd.cloud_input import (
     LwdCloudBatchView,
@@ -42,6 +46,9 @@ class LwdCloudModelStateMixin(DefaultModelState):
         )
         self._lwd_sample_logits: torch.Tensor | None = None
         self._lwd_req_indices: dict[str, int] = {}
+        # [itl-azy] Mounted on the runner's phase record by the runner's
+        # load_model; stays None (decorators become no-ops) until then.
+        self.lwd_itl: LwdStepPhases | None = None
 
     def bind_lwd_prompt_stage(
         self,
@@ -94,6 +101,7 @@ class LwdCloudModelStateMixin(DefaultModelState):
         model_inputs["inputs_embeds"] = self.dummy_inputs_embeds(num_tokens)
         return model_inputs
 
+    @lwd_step_phase("embeds")
     def prepare_inputs_embeds(
         self,
         scheduled_encoder_inputs: dict[str, list[int]],
