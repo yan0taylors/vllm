@@ -199,8 +199,8 @@ def test_recent_run_directory_is_never_deleted(tmp_path: Path) -> None:
     assert len(list(tmp_path.iterdir())) == 4
 
 
-def test_file_holds_lwd_and_vllm_warnings_only(tmp_path: Path) -> None:
-    """`lwd_file_logger` records always land in the file, INFO does not."""
+def test_file_holds_lwd_info_and_vllm_warnings_only(tmp_path: Path) -> None:
+    """`lwd_logger` INFO lands in the file; native vLLM INFO stays out."""
     sink = LwdLogFileSink(_spec(tmp_path), is_owner=True)
     assert sink.start()
     vllm_logger = logging.getLogger("vllm")
@@ -216,18 +216,18 @@ def test_file_holds_lwd_and_vllm_warnings_only(tmp_path: Path) -> None:
     try:
         vllm_logger.info("vllm info must stay out")
         vllm_logger.warning("vllm warning must land")
-        lwd_logger.info("lwd info must stay out")
+        lwd_logger.info("lwd info must land")
         lwd_logger.warning("lwd warning must land")
         lwd_file_logger.info("call site record must land")
         assert sink.path is not None
         assert _wait_for(
             lambda: "call site record must land" in sink.path.read_text()
+            and "lwd info must land" in sink.path.read_text()
             and "lwd warning must land" in sink.path.read_text()
             and "vllm warning must land" in sink.path.read_text()
         )
         content = sink.path.read_text()
         assert "vllm info must stay out" not in content
-        assert "lwd info must stay out" not in content
     finally:
         for handler in handlers:
             vllm_logger.removeHandler(handler)

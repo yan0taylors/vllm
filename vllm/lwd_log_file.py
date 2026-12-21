@@ -4,8 +4,8 @@
 
 Console output only keeps what reached stdout, so a hung engine core or worker
 loses its last seconds. This module mirrors the records worth keeping into a
-single file per host: the ones a call site sends through `lwd_file_logger`, plus
-every WARNING and above from `vllm` and `vllm.lwd`.
+single file per host: the ones a call site sends through `lwd_file_logger`,
+every INFO and above from `lwd`, and every WARNING and above from `vllm`.
 
 Every process of one service run appends to that file. One engine core process
 owns rotation, compression and expiry of the rotated segments; the other
@@ -52,7 +52,7 @@ MAX_FILES = 10
 COMPRESS = True
 """gzip rotated files in the background; off keeps them plain, still capped."""
 
-LWD_FILE_LEVEL = logging.WARNING
+LWD_FILE_LEVEL = logging.INFO
 """Level of the unmarked LWD records written to the file."""
 
 LWD_FILE_LOGGER_LEVEL = logging.DEBUG

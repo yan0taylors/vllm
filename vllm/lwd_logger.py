@@ -7,9 +7,9 @@ level is controlled by VLLM_LWD_LOG_LEVEL instead of VLLM_LOGGING_LEVEL. It
 uses the same line layout as the vLLM logger.
 
 `lwd_file_logger` selects individual records for the file log: a call site that
-uses it gets the record in the file, while `lwd_logger` keeps only its WARNING
-records there. Its console follows VLLM_LWD_LOG_LEVEL like `lwd_logger`; the
-file keeps these records whatever the console shows.
+uses it gets the record in the file, while `lwd_logger` keeps its INFO and
+above records there. Its console follows VLLM_LWD_LOG_LEVEL like `lwd_logger`;
+the file keeps these records whatever the console shows.
 
 The LWD loggers live in the `lwd` logger namespace, outside `vllm`, so vLLM's
 logging configuration and vLLM-Ascend's runtime log level cannot change their

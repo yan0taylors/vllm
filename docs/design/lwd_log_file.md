@@ -17,7 +17,7 @@
 flowchart LR
     subgraph BP["业务进程（engine core / worker）"]
         A["lwd_file_logger<br/>(lwd.file)<br/>DEBUG 及以上"]
-        B["lwd_logger<br/>(lwd)<br/>WARNING 及以上"]
+        B["lwd_logger<br/>(lwd)<br/>INFO 及以上"]
         C["vllm logger<br/>WARNING 及以上"]
         D["vllm_ascend / root<br/>WARNING 及以上"]
         H["LwdLogFileHandler<br/>业务线程内格式化"]
@@ -94,7 +94,7 @@ WARNING 12-17 09:30:12 [Lwd] file log queue full, dropped 3 records (pid=1234)
 | logger | 文件 handler 级别 | 格式 | 说明 |
 | --- | --- | --- | --- |
 | `lwd.file`（`lwd_file_logger`） | DEBUG | LWD 格式 | 调用点显式标记"值得保留"的记录，**无论控制台级别如何都进文件**。该 logger `propagate=False`，不会在控制台或文件中重复出现 |
-| `lwd`（`lwd_logger`） | WARNING | LWD 格式 | 未显式标记的 LWD 记录，只保留 WARNING 及以上 |
+| `lwd`（`lwd_logger`） | INFO | LWD 格式 | 未显式标记的 LWD 记录，保留 INFO 及以上 |
 | `vllm` | WARNING | vLLM 格式 | 只能看到 `VLLM_LOGGING_LEVEL` 放行的记录；默认 INFO 级别下 INFO 不进文件 |
 | `vllm_ascend` | WARNING | vLLM 格式 | 同上，不改其级别 |
 | `root` | WARNING | vLLM 格式 | 其他原生 logger（含第三方库）的 WARNING 及以上；同样不改其级别 |
@@ -112,7 +112,7 @@ WARNING 12-17 09:30:12 [Lwd] file log queue full, dropped 3 records (pid=1234)
 | `MAX_RUN_DIRS` | `5` | `LOG_DIR` 下保留的 run 目录数 |
 | `COMPRESS` | `True` | 轮转段是否 gzip；关闭后仍是 `.log` 且同样受 `MAX_FILES` 限制 |
 | `GZIP_LEVEL` | `3` | 压缩级别，偏向速度 |
-| `LWD_FILE_LEVEL` | `WARNING` | `lwd_logger` 记录进文件的最低级别 |
+| `LWD_FILE_LEVEL` | `INFO` | `lwd_logger` 记录进文件的最低级别 |
 | `LWD_FILE_LOGGER_LEVEL` | `DEBUG` | `lwd_file_logger` 记录进文件的最低级别 |
 | `VLLM_FILE_LEVEL` | `WARNING` | `vllm` / `vllm_ascend` / `root` 记录进文件的最低级别 |
 | `QUEUE_SIZE` | `8192` | 业务线程与写线程之间的有界队列容量 |
@@ -143,7 +143,7 @@ WARNING 12-17 09:30:12 [Lwd] file log queue full, dropped 3 records (pid=1234)
 ## 7. 调用点约定
 
 - **关键记录**（启动配置、链路建立、握手结果、资源发现、版本信息）用 `lwd_file_logger`，保证进文件。
-- **一般 LWD 记录**用 `lwd_logger`，WARNING 及以上自动进文件。
+- **一般 LWD 记录**用 `lwd_logger`，INFO 及以上自动进文件。
 - 不要再用 `vllm.logger.logger` 打 LWD 记录：它受 `VLLM_LOGGING_LEVEL` 影响，且只有 WARNING+ 进文件。
 - 无法 import `vllm` 的独立脚本可回退到普通 logger（参见 `vllm/v1/lwd_comm/data_comm/uct.py` 的 try/except 写法）。
 - 后续 DFX 能力（线程栈、状态快照）可用 `lwd_log_file_path()` 拿到活动文件路径，把输出放在同一目录。
