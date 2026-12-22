@@ -49,13 +49,13 @@ MAX_FILE_SIZE_MB = 20
 COMPRESS = True
 """gzip rotated files in the background; off keeps them plain, still capped."""
 
-MAX_RUN_FILE_AGE_S = 7 * 24 * 60 * 60
+MAX_RUN_FILE_AGE_S = 10 * 60
 """Rotated files inside a run directory older than this are deleted."""
 
 MAX_RUN_ARCHIVE_BYTES = 200 * 1024 * 1024
 """Total rotated file size of one run directory; oldest files go first."""
 
-MAX_RUN_DIR_AGE_S = 7 * 24 * 60 * 60
+MAX_RUN_DIR_AGE_S = 15 * 60
 """Run directories below `LOG_DIR` older than this are deleted."""
 
 MAX_RUN_DIRS_TOTAL_BYTES = 600 * 1024 * 1024
@@ -846,6 +846,25 @@ def _drop_old_runs(
 _sink: LwdLogFileSink | None = None
 
 
+# TEMP: high-frequency debug log for retention/rotation validation.
+_TEMP_DEBUG_INTERVAL_S = 0.01
+_TEMP_DEBUG_PAYLOAD = "x" * 1024
+
+
+def _start_temp_debug_log() -> None:
+    def _loop() -> None:
+        logger = logging.getLogger("lwd")
+        counter = 0
+        while _sink is not None:
+            counter += 1
+            logger.debug("[LWD_TEMP_DEBUG] #%d %s", counter, _TEMP_DEBUG_PAYLOAD)
+            time.sleep(_TEMP_DEBUG_INTERVAL_S)
+
+    threading.Thread(
+        target=_loop, name="LwdTempDebugLog", daemon=True
+    ).start()
+
+
 def configure_lwd_log_file(lwd_config: "LwdConfig | None", process_kind: str) -> None:
     """Start the file log of this process and register its shutdown.
 
@@ -906,6 +925,8 @@ def configure_lwd_log_file(lwd_config: "LwdConfig | None", process_kind: str) ->
         LwdLogFileHandler(sink, VLLM_FILE_LEVEL, vllm_console_format),
     )
     atexit.register(shutdown_lwd_log_file)
+    if sink.is_owner:
+        _start_temp_debug_log()
 
 
 def lwd_log_file_path() -> str | None:
