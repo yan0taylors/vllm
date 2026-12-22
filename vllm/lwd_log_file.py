@@ -52,7 +52,7 @@ COMPRESS = True
 MAX_RUN_FILE_AGE_S = 7 * 24 * 60 * 60
 """Rotated files inside a run directory older than this are deleted."""
 
-MAX_RUN_ARCHIVE_BYTES = 5 * 1024 * 1024
+MAX_RUN_ARCHIVE_BYTES = 24 * 1024 * 1024
 """Total rotated file size of one run directory; oldest files go first."""
 
 MAX_RUN_DIR_AGE_S = 7 * 24 * 60 * 60
@@ -71,7 +71,7 @@ QUEUE_SIZE = 8192
 """Bounded queue between the business threads and the writer thread."""
 
 FLUSH_INTERVAL_S = 1.0
-"""Idle time after which the writer flushes, bounding what a hang can lose."""
+"""Idle poll interval of the writer; records are flushed as each one is written."""
 
 GZIP_LEVEL = 3
 """Compression level: favour speed, the files are read by humans."""
@@ -337,13 +337,14 @@ def _prune_run_archives(
     max_age_s: float | None = None,
     max_bytes: int | None = None,
 ) -> None:
-    """Keep the rotated files of one run directory within the age/size limits.
+    """Keep one run directory within the age/size limits.
 
     Age uses the compression completion time embedded in the file name, falling
     back to mtime for legacy files without one. Files older than `max_age_s` go
-    first. If the rotated files that remain still exceed `max_bytes`, the oldest
-    by sequence are deleted until the total fits. The active files and in-flight
-    segments are never touched.
+    first. The size budget counts finalized rotated files plus active `.log`
+    files; in-flight segments are transient and excluded. If the remaining
+    files still exceed `max_bytes`, the oldest rotated files by sequence are
+    deleted until the total fits; active files are never deleted.
     """
     if max_age_s is None:
         max_age_s = MAX_RUN_FILE_AGE_S
@@ -351,24 +352,25 @@ def _prune_run_archives(
         max_bytes = MAX_RUN_ARCHIVE_BYTES
     now = time.time()
     kept: list[tuple[int, str, Path, int]] = []
+    active_bytes = 0
     for path in directory.iterdir():
         parsed = _parse_file_name(path.name)
-        if (
-            parsed is None
-            or parsed.sequence is None
-            or parsed.state in _IN_FLIGHT_STATES
-        ):
+        if parsed is None or parsed.state in _IN_FLIGHT_STATES:
             continue
         try:
             stat = path.stat()
         except OSError:
+            continue
+        if parsed.sequence is None:
+            if parsed.state == "":
+                active_bytes += stat.st_size
             continue
         completed_at = _archive_completed_at(parsed, stat.st_mtime)
         if now - completed_at > max_age_s:
             path.unlink(missing_ok=True)
             continue
         kept.append((parsed.sequence, path.name, path, stat.st_size))
-    total = sum(size for _, _, _, size in kept)
+    total = active_bytes + sum(size for _, _, _, size in kept)
     if total <= max_bytes:
         return
     kept.sort(key=lambda item: (item[0], item[1]))
@@ -638,6 +640,10 @@ class LwdLogFileSink:
                     _prune_run_archives(self._spec.directory)
                 except OSError as exc:
                     _warn_console(f"cannot drop old log files: {exc}")
+                try:
+                    _drop_old_runs(self._spec.log_dir, self._spec.run_stamp)
+                except OSError as exc:
+                    _warn_console(f"cannot drop old run directories: {exc}")
                 next_prune = time.monotonic() + PRUNE_INTERVAL_S
 
     def _maintain_once(self) -> None:

@@ -109,23 +109,23 @@ WARNING 12-17 09:30:12 [Lwd] file log queue full, dropped 3 records (pid=1234)
 | `LOG_DIR` | `/root/lwd/logs` | 根目录，每次服务启动一个 `<run_stamp>` 子目录 |
 | `MAX_FILE_SIZE_MB` | `20` | 活动文件达到该大小即轮转 |
 | `MAX_RUN_FILE_AGE_S` | `604800`（7 天） | 单次运行目录内超过该年龄的轮转文件直接删除 |
-| `MAX_RUN_ARCHIVE_BYTES` | `209715200`（200MB） | 单次运行目录内轮转文件总大小上限，超出时从最旧的开始删 |
+| `MAX_RUN_ARCHIVE_BYTES` | `209715200`（200MB） | 单次运行目录内已落盘轮转文件 + 活动 `.log` 文件总大小上限，超出时从最旧轮转文件开始删，活动文件不删 |
 | `MAX_RUN_DIR_AGE_S` | `604800`（7 天） | 超过该年龄的 run 目录删除 |
 | `MAX_RUN_DIRS_TOTAL_BYTES` | `629145600`（600MB） | 所有 run 目录总大小上限，超出时从最旧的目录开始删 |
 | `COMPRESS` | `True` | 轮转段是否 gzip；关闭后仍是 `.log` 且同样受年龄和大小限制 |
 | `GZIP_LEVEL` | `3` | 压缩级别，偏向速度 |
 | `VLLM_FILE_LEVEL` | `WARNING` | `vllm` / `vllm_ascend` / `root` 记录进文件的最低级别 |
 | `QUEUE_SIZE` | `8192` | 业务线程与写线程之间的有界队列容量 |
-| `FLUSH_INTERVAL_S` | `1.0` | 队列空闲多久 flush 一次 |
+| `FLUSH_INTERVAL_S` | `1.0` | 队列空闲时写线程的等待超时；每条日志写入后已立即 flush |
 | `MAINTENANCE_INTERVAL_S` | `1.0` | owner 检查活动文件大小的周期 |
-| `PRUNE_INTERVAL_S` | `300`（5 分钟） | owner 扫描并按 7 天/200MB 清理本 run 轮转文件的周期 |
+| `PRUNE_INTERVAL_S` | `300`（5 分钟） | owner 扫描并按 7 天/大小上限清理本 run 轮转文件及所有 run 目录的周期 |
 | `COMPRESS_QUIET_S` | `0.2` | 轮转段大小多久不变才视为"安静" |
 | `COMPRESS_MAX_WAIT_S` | `5.0` | 等待安静的上限 |
 | `JOIN_TIMEOUT_S` | `5.0` | 关闭时等待后台线程的时长 |
 | `RUN_DIR_MIN_AGE_S` | `300` | 小于该年龄的 run 目录绝不删除（其他进程可能仍在写） |
 | `PROCESS_KINDS` | `("engine_core", "worker")` | 允许写文件的进程类型；其他值抛 `ValueError` |
 
-磁盘占用估算：单次运行的轮转文件总大小不超过 200MB，活动文件 20MB；`LOG_DIR` 下所有 run 目录总大小不超过 600MB，超过 7 天的轮转文件和 run 目录会删除。清理扫描每 5 分钟执行一次（启动时额外执行一次），两次扫描之间可能短暂超出上限，下次扫描会收敛。
+磁盘占用估算：单次运行的已落盘轮转文件与活动 `.log` 文件总大小不超过 200MB（`.pending` / `.gz.tmp` 临时段不计入；超限只删最旧轮转段，不删活动文件），活动文件本身 20MB 轮转；`LOG_DIR` 下所有 run 目录（含当前运行目录）总大小不超过 600MB，超过 7 天的轮转文件和 run 目录会删除。清理扫描每 5 分钟执行一次（启动时额外执行一次），同时检查单次 run 文件和所有 run 目录；两次扫描之间可能短暂超出上限，下次扫描会收敛。
 
 **注意：以上均为模块级常量，目前没有对应的 CLI 参数或环境变量，调整需要改代码。**
 

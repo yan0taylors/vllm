@@ -156,6 +156,46 @@ def test_archive_age_uses_filename_timestamp(
     assert not legacy.exists()
 
 
+def test_run_size_limit_includes_active_file(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    """The active log file counts toward the run size budget but is not deleted."""
+    base = "lwd-edge-i0-host"
+    active = tmp_path / f"{base}.log"
+    active.write_bytes(b"a" * 100)
+    recent_stamp = log_file._timestamp_compact()
+    archive = tmp_path / f"{base}.0001.{recent_stamp}.log.gz"
+    archive.write_bytes(b"x" * 100)
+    monkeypatch.setattr(log_file, "MAX_RUN_ARCHIVE_BYTES", 150)
+
+    log_file._prune_run_archives(tmp_path)
+
+    assert not archive.exists()
+    assert active.exists()
+
+
+def test_owner_prunes_old_runs_on_interval(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    """The maintenance thread also applies the all-run limits at runtime."""
+    monkeypatch.setattr(log_file, "MAINTENANCE_INTERVAL_S", 0.01)
+    monkeypatch.setattr(log_file, "PRUNE_INTERVAL_S", 0.05)
+    monkeypatch.setattr(log_file, "RUN_DIR_MIN_AGE_S", 0)
+    sink = LwdLogFileSink(_spec(tmp_path), is_owner=True)
+    assert sink.start()
+    try:
+        stale_run = tmp_path / "20200101T000000"
+        stale_run.mkdir()
+        stale_file = stale_run / "old.log"
+        stale_file.write_text("x")
+        old = time.time() - log_file.MAX_RUN_DIR_AGE_S - 60
+        os.utime(stale_file, (old, old))
+        os.utime(stale_run, (old, old))
+        assert _wait_for(lambda: not stale_run.exists())
+    finally:
+        sink.close()
+
+
 def test_owner_prunes_on_interval(tmp_path: Path, monkeypatch: Any) -> None:
     """The maintenance thread runs the prune scan on its own period."""
     monkeypatch.setattr(log_file, "MAINTENANCE_INTERVAL_S", 0.01)
