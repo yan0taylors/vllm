@@ -16,8 +16,6 @@ the file handlers only observe records they let through.
 
 import logging
 import sys
-from functools import lru_cache
-from typing import Literal
 
 from vllm import envs
 from vllm.logging_utils import ColoredFormatter, NewLineFormatter
@@ -49,26 +47,6 @@ _file_handlers: dict[str, logging.Handler] = {}
 put it back after a dictConfig replaces the logger's handlers."""
 
 
-LogScope = Literal["process", "global", "local"]
-
-
-def _should_log_with_scope(scope: LogScope) -> bool:
-    if scope == "global":
-        from vllm.distributed.parallel_state import is_global_first_rank
-
-        return is_global_first_rank()
-    if scope == "local":
-        from vllm.distributed.parallel_state import is_local_first_rank
-
-        return is_local_first_rank()
-    return True
-
-
-@lru_cache
-def _print_info_once(logger: logging.Logger, msg: str, *args: object) -> None:
-    logger.info(msg, *args, stacklevel=3)
-
-
 class _LwdLogger(logging.Logger):
     """Logger whose records are not silenced by `logging.disable`."""
 
@@ -76,12 +54,6 @@ class _LwdLogger(logging.Logger):
         if self.disabled:
             return False
         return level >= self.getEffectiveLevel()
-
-    def info_once(self, msg: str, *args: object, scope: LogScope = "local") -> None:
-        """As info(), but subsequent calls with the same message/args are dropped."""
-        if not _should_log_with_scope(scope):
-            return
-        _print_info_once(self, msg, *args)
 
 
 def _set_lwd_logger_class(logger: logging.Logger) -> None:

@@ -730,7 +730,7 @@ class VllmConfig:
 
         if getattr(self, "watermark_config", None) is not None:
             if envs.VLLM_USE_V2_MODEL_RUNNER is False:
-                lwd_logger.info_once(
+                logger.info_once(
                     "Watermarking requires Model Runner V2 and overrides "
                     "VLLM_USE_V2_MODEL_RUNNER=0."
                 )
@@ -836,7 +836,7 @@ class VllmConfig:
             and self._uses_breakable_cudagraph_by_default()
         ):
             os.environ["VLLM_USE_BREAKABLE_CUDAGRAPH"] = "1"
-            lwd_logger.info_once(
+            logger.info_once(
                 "Auto-enabling VLLM_USE_BREAKABLE_CUDAGRAPH=1. "
                 "Set VLLM_USE_BREAKABLE_CUDAGRAPH=0 to opt out."
             )
@@ -846,7 +846,7 @@ class VllmConfig:
             and self._uses_breakable_cudagraph_for_batch_invariance()
         ):
             os.environ["VLLM_USE_BREAKABLE_CUDAGRAPH"] = "1"
-            lwd_logger.info_once(
+            logger.info_once(
                 "VLLM_BATCH_INVARIANT=1: auto-enabling VLLM_USE_BREAKABLE_CUDAGRAPH=1. "
                 "Set VLLM_USE_BREAKABLE_CUDAGRAPH=0 to opt out."
             )
@@ -1127,7 +1127,7 @@ class VllmConfig:
             and not breakable_cudagraph_enabled
         ):
             fallback_mode = compilation_config.cudagraph_mode.without_piecewise()
-            lwd_logger.info_once(
+            logger.info_once(
                 "Cudagraph mode %s is not compatible with compilation mode %s. "
                 "Overriding to %s.",
                 compilation_config.cudagraph_mode,
@@ -1478,7 +1478,7 @@ class VllmConfig:
         self.engram_config.verify_model_config(model_config)
         self.engram_config.resolve_dp_shared_memory(self.parallel_config)
         self.engram_config.verify_parallel_config(self.parallel_config)
-        lwd_logger.info_once("Resolved Engram configuration: %s", str(self.engram_config))
+        logger.info_once("Resolved Engram configuration: %s", str(self.engram_config))
 
     def _reject_mismatched_float_kv_cache(self) -> None:
         """Reject an explicit float16/bfloat16 KV dtype that differs from the model."""
@@ -1534,14 +1534,14 @@ class VllmConfig:
             # `try_verify_and_update_config` so model config hooks (e.g. the
             # hybrid mamba hook setting `mamba_block_size`) already see prefix
             # caching as disabled.
-            lwd_logger.info(
+            logger.info(
                 "Disabling prefix caching: this instance runs the "
                 "multi-modal encoder only."
             )
             self.cache_config.enable_prefix_caching = False
 
         if self.performance_mode != "balanced":
-            lwd_logger.info_once("Performance mode set to '%s'.", self.performance_mode)
+            logger.info_once("Performance mode set to '%s'.", self.performance_mode)
 
         self.try_verify_and_update_config()
         self._reject_mismatched_float_kv_cache()
@@ -1748,7 +1748,7 @@ class VllmConfig:
                 if self.parallel_config.data_parallel_size > 1 and (
                     self.model_config is None or self.model_config.is_moe
                 ):
-                    lwd_logger.info_once(
+                    logger.info_once(
                         "Disabling NCCL for DP synchronization "
                         "when using async scheduling.",
                     )
@@ -1989,7 +1989,7 @@ class VllmConfig:
                     and self.compilation_config.cudagraph_mode
                     not in (CUDAGraphMode.NONE, CUDAGraphMode.FULL_DECODE_ONLY)
                 ):
-                    lwd_logger.info_once(
+                    logger.info_once(
                         "Encoder-decoder models do not support %s. "
                         "Overriding cudagraph_mode to FULL_DECODE_ONLY.",
                         self.compilation_config.cudagraph_mode.name,
@@ -2027,7 +2027,7 @@ class VllmConfig:
 
             # disable cudagraph when enforce eager execution
             if self.model_config is not None and self.model_config.enforce_eager:
-                lwd_logger.info_once("Cudagraph is disabled under eager mode")
+                logger.info_once("Cudagraph is disabled under eager mode")
                 self.compilation_config.cudagraph_mode = CUDAGraphMode.NONE
                 # override related settings when enforce eager
                 self.compilation_config.max_cudagraph_capture_size = 0
@@ -2171,7 +2171,7 @@ class VllmConfig:
                 self.parallel_config.use_all2all
                 and self.compilation_config.cudagraph_mode != CUDAGraphMode.NONE
             ):
-                lwd_logger.info(
+                logger.info(
                     "MoonEP: Disabling CUDA Graphs since the MoonEP "
                     "integration is currently eager-only."
                 )
@@ -2801,7 +2801,7 @@ class VllmConfig:
             self.model_config.model_weights
         ):
             if self.load_config.load_format == "auto":
-                lwd_logger.info(
+                logger.info(
                     "Detected Run:ai model config. "
                     "Overriding `load_format` to 'runai_streamer'"
                 )
@@ -2897,11 +2897,11 @@ class VllmConfig:
             # Allowing missing tensors still requires enabling embedding inputs
             # for the frontend to accept metadata-only requests.
             mm_config.enable_mm_embeds = True
-            lwd_logger.info_once(
+            logger.info_once(
                 "EC/KV consumer: accepting pre-computed-embedding inputs, "
                 "which this role is sent by definition."
             )
-        lwd_logger.info_once(
+        logger.info_once(
             "EC/KV consumer: pre-computed-embedding inputs may "
             "omit the embedding tensor."
         )
@@ -2958,7 +2958,7 @@ class VllmConfig:
             # Any other transport serializes host bytes, so the output would be
             # copied back, and that copy costs more than running the transform
             # on device saves.
-            lwd_logger.info_once(
+            logger.info_once(
                 "EPD encoder instance: keeping the multi-modal processor on CPU "
                 "because mm_tensor_ipc=%s cannot carry device tensors. Add "
                 "--mm-tensor-ipc=torch_shm to run it on the accelerator.",
@@ -2970,7 +2970,7 @@ class VllmConfig:
             **(mm_config.mm_processor_kwargs or {}),
             "device": device_type,
         }
-        lwd_logger.info_once(
+        logger.info_once(
             "EPD encoder instance: running the multi-modal processor on %s. "
             "Override with --mm-processor-device=cpu.",
             device_type,
@@ -3018,7 +3018,7 @@ class VllmConfig:
         except (ImportError, RuntimeError):
             # torchcodec is not installed, or is installed without a usable
             # FFmpeg runtime (it raises rather than returning False).
-            lwd_logger.info_once(
+            logger.info_once(
                 "EPD encoder instance: keeping CPU video decoding because "
                 "torchcodec is not available (needs a CUDA build with FFmpeg)."
             )
@@ -3026,7 +3026,7 @@ class VllmConfig:
 
         video_kwargs["backend"] = "torchcodec"
         video_kwargs["device"] = device_type
-        lwd_logger.info_once(
+        logger.info_once(
             "EPD encoder instance: decoding video with NVDEC (torchcodec device=%s).",
             device_type,
         )
@@ -3319,7 +3319,7 @@ class VllmConfig:
             or compilation_config.cudagraph_mode == CUDAGraphMode.NONE
         ):
             return
-        lwd_logger.info_once(
+        logger.info_once(
             "CUDA graphs are not supported with stock torch.compile in Model "
             "Runner V2. Overriding cudagraph_mode %s to NONE.",
             compilation_config.cudagraph_mode.name,
@@ -3382,7 +3382,7 @@ class VllmConfig:
         if self.parallel_config.cp_kv_cache_interleave_size != local_block_size:
             interleave = self.parallel_config.cp_kv_cache_interleave_size
             self.parallel_config.cp_kv_cache_interleave_size = local_block_size
-            lwd_logger.info_once(
+            logger.info_once(
                 "When using PD disaggregation with DCP "
                 "(decode_context_parallel_size=%d), "
                 "cp_kv_cache_interleave_size is automatically adjusted "

@@ -11,7 +11,6 @@ from typing import Any
 
 from vllm.config import SpeculativeConfig, VllmConfig
 from vllm.logger import init_logger
-from vllm.lwd_logger import lwd_logger
 from vllm.utils.math_utils import cdiv, round_up
 from vllm.utils.mem_utils import format_gib
 from vllm.utils.torch_utils import get_dtype_size
@@ -1358,7 +1357,7 @@ def _auto_fit_max_model_len(
 
     if all(not groups for groups in projected_groups_per_worker):
         # All workers have empty specs (attention-free model)
-        lwd_logger.info_once(
+        logger.info_once(
             "Auto-fit max_model_len: attention-free model, "
             "using derived max_model_len=%d",
             original_max,
@@ -1393,7 +1392,7 @@ def _auto_fit_max_model_len(
 
     if auto_fit_max >= original_max:
         # The model's full context length fits in memory
-        lwd_logger.info_once(
+        logger.info_once(
             "Auto-fit max_model_len: full model context length %d fits in "
             "available KV cache memory (%s)",
             original_max,
@@ -1402,7 +1401,7 @@ def _auto_fit_max_model_len(
     else:
         # Need to reduce max_model_len to fit in memory
         vllm_config.model_config.max_model_len = auto_fit_max
-        lwd_logger.info_once(
+        logger.info_once(
             "Auto-fit max_model_len: reduced from %d to %d to fit in "
             "available KV cache memory (%s)",
             original_max,
@@ -1562,7 +1561,7 @@ def get_kv_cache_configs(
             bytes_per_block = _pool_bytes_per_block_from_builder(
                 builder, vllm_config, groups
             )
-            lwd_logger.info(
+            logger.info(
                 "Overriding num_gpu_blocks=%d with num_gpu_blocks_override=%d",
                 avail_mem // bytes_per_block,
                 override,

@@ -43,7 +43,6 @@ from vllm.forward_context import (
     is_forward_context_available,
 )
 from vllm.logger import init_logger
-from vllm.lwd_logger import lwd_logger
 from vllm.model_executor.layers.fusion.quant_activation import QuantizedActivation
 from vllm.model_executor.offloader.base import get_offloader
 from vllm.platforms import current_platform
@@ -292,7 +291,7 @@ class BreakableCUDAGraphWrapper:
         self.entries: dict[Hashable, _BreakableEntry] = {}
         BreakableCUDAGraphWrapper._all_instances.add(self)
 
-        lwd_logger.info_once("Breakable CUDA graph enabled")
+        logger.info_once("Breakable CUDA graph enabled")
 
     # --- vllm-style attribute forwarding ---------------------------------
 
