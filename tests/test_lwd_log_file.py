@@ -87,10 +87,17 @@ def test_owner_rotates_and_compresses(tmp_path: Path, monkeypatch: Any) -> None:
     finally:
         sink.close()
 
+    archives = _rotated(tmp_path)
+    assert archives
+    assert all(
+        (parsed := log_file._parse_file_name(path.name)) is not None
+        and parsed.timestamp is not None
+        for path in archives
+    )
     assert sink.path is not None
     assert not list(tmp_path.glob("*.pending"))
     surviving = sink.path.read_text() + "".join(
-        _read_gzip(path) for path in _rotated(tmp_path)
+        _read_gzip(path) for path in archives
     )
     assert "record 00 " in surviving
     assert "record 19 " in surviving
@@ -107,9 +114,9 @@ def test_run_archives_follow_age_and_size_limits(
     old = tmp_path / f"{base}.0001.log.gz"
     old.write_bytes(b"x" * 100)
     os.utime(old, (now - log_file.MAX_RUN_FILE_AGE_S - 60,) * 2)
-    second = tmp_path / f"{base}.0002.log.gz"
+    second = tmp_path / f"{base}.0002.20260101T000000.log.gz"
     second.write_bytes(b"x" * 100)
-    third = tmp_path / f"{base}.0003.log.gz"
+    third = tmp_path / f"{base}.0003.20260101T000001.log.gz"
     third.write_bytes(b"x" * 100)
     monkeypatch.setattr(log_file, "MAX_RUN_ARCHIVE_BYTES", 150)
 
@@ -119,6 +126,22 @@ def test_run_archives_follow_age_and_size_limits(
     assert not second.exists()
     assert third.exists()
     assert active.exists()
+
+
+def test_owner_prunes_on_interval(tmp_path: Path, monkeypatch: Any) -> None:
+    """The maintenance thread runs the prune scan on its own period."""
+    monkeypatch.setattr(log_file, "MAINTENANCE_INTERVAL_S", 0.01)
+    monkeypatch.setattr(log_file, "PRUNE_INTERVAL_S", 0.05)
+    sink = LwdLogFileSink(_spec(tmp_path), is_owner=True)
+    assert sink.start()
+    try:
+        old = tmp_path / "lwd-edge-i0-host.0001.20260101T000000.log.gz"
+        old.write_bytes(b"x" * 100)
+        old_time = time.time() - log_file.MAX_RUN_FILE_AGE_S - 60
+        os.utime(old, (old_time, old_time))
+        assert _wait_for(lambda: not old.exists())
+    finally:
+        sink.close()
 
 
 def test_non_owner_follows_the_owner_rotation(tmp_path: Path) -> None:
@@ -316,6 +339,14 @@ def test_rotated_file_name_round_trips() -> None:
     assert parsed is not None
     assert parsed.sequence == 3
     assert parsed.state == ".gz"
+    assert parsed.timestamp is None
+    stamped = log_file._parse_file_name(
+        "lwd-edge-i0-host.0003.20261222T093012.log.gz"
+    )
+    assert stamped is not None
+    assert stamped.sequence == 3
+    assert stamped.state == ".gz"
+    assert stamped.timestamp == "20261222T093012"
     active = log_file._parse_file_name("lwd-edge-i0-host.log")
     assert active is not None
     assert active.sequence is None

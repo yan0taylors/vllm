@@ -28,10 +28,11 @@ flowchart LR
         H -->|"put_nowait"| Q --> W
     end
     W --> F[("lwd-&lt;role&gt;-i&lt;id&gt;-&lt;host&gt;.log")]
-    M["LwdLogFileMaintenance 线程<br/>（仅 owner，每 1s 检查）"] -->|"size >= 20MB"| R["rename 为<br/>.NNNN.log.pending<br/>并重建活动文件"]
+    M["LwdLogFileMaintenance 线程<br/>（仅 owner，每 1s 检查大小，<br/>每 5min 清理旧段）"] -->|"size >= 20MB"| R["rename 为<br/>.NNNN.log.pending<br/>并重建活动文件"]
     F --> M
+    M -->|"每 5min 按 7 天和 200MB 清理旧段"| F
     R --> Cmp["LwdLogFileCompressor 线程<br/>（仅 owner）"]
-    Cmp -->|"gzip -> .NNNN.log.gz<br/>按 7 天和 200MB 清理旧段"| F
+    Cmp -->|"gzip -> .NNNN.<YYYYmmddTHHMMSS>.log.gz"| F
 ```
 
 要点：
@@ -46,14 +47,15 @@ flowchart LR
 ```text
 /root/lwd/logs/                                   LOG_DIR
 └── 20261217T093012/                              run_stamp = LWD_LOG_RUN_STAMP（YYYYmmddTHHMMSS）
-    ├── lwd-edge-i0-<hostname>.log                活动文件（所有进程追加）
-    ├── lwd-edge-i0-<hostname>.0001.log.gz        已压缩的轮转段
-    ├── lwd-edge-i0-<hostname>.0002.log.pending   已轮转、等待压缩
-    ├── lwd-edge-i0-<hostname>.0003.log.gz.tmp    压缩中的半成品（启动时清理）
-    └── .lwd-edge-i0-<hostname>.rotate.lock       owner 锁
+    ├── lwd-edge-i0-<hostname>.log                        活动文件（所有进程追加）
+    ├── lwd-edge-i0-<hostname>.0001.20261217T093512.log.gz 已压缩的轮转段（时间戳为压缩完成时间）
+    ├── lwd-edge-i0-<hostname>.0002.log.pending           已轮转、等待压缩
+    ├── lwd-edge-i0-<hostname>.0003.log.gz.tmp            压缩中的半成品（启动时清理）
+    └── .lwd-edge-i0-<hostname>.rotate.lock               owner 锁
 ```
 
 - 文件名只含 `role` / `instance_id` / `hostname`，**不含 pid**，这是"一主机一文件"的关键。
+- 轮转段压缩完成时把完成时间 `YYYYmmddTHHMMSS` 写进压缩包名，方便按时间段定位日志；未压缩模式最终段仍为 `.NNNN.log`。旧的无时间戳 `.NNNN.log.gz` 仍可识别和清理。
 - 非 `YYYYmmddTHHMMSS` 形状的目录不会被识别为 run 目录，也不会被清理。
 
 ### 3.1 每类记录的格式
@@ -115,13 +117,14 @@ WARNING 12-17 09:30:12 [Lwd] file log queue full, dropped 3 records (pid=1234)
 | `QUEUE_SIZE` | `8192` | 业务线程与写线程之间的有界队列容量 |
 | `FLUSH_INTERVAL_S` | `1.0` | 队列空闲多久 flush 一次 |
 | `MAINTENANCE_INTERVAL_S` | `1.0` | owner 检查活动文件大小的周期 |
+| `PRUNE_INTERVAL_S` | `300`（5 分钟） | owner 扫描并按 7 天/200MB 清理本 run 轮转文件的周期 |
 | `COMPRESS_QUIET_S` | `0.2` | 轮转段大小多久不变才视为"安静" |
 | `COMPRESS_MAX_WAIT_S` | `5.0` | 等待安静的上限 |
 | `JOIN_TIMEOUT_S` | `5.0` | 关闭时等待后台线程的时长 |
 | `RUN_DIR_MIN_AGE_S` | `300` | 小于该年龄的 run 目录绝不删除（其他进程可能仍在写） |
 | `PROCESS_KINDS` | `("engine_core", "worker")` | 允许写文件的进程类型；其他值抛 `ValueError` |
 
-磁盘占用估算：单次运行的轮转文件总大小不超过 200MB，活动文件 20MB；`LOG_DIR` 下所有 run 目录总大小不超过 600MB，超过 7 天的轮转文件和 run 目录会删除。
+磁盘占用估算：单次运行的轮转文件总大小不超过 200MB，活动文件 20MB；`LOG_DIR` 下所有 run 目录总大小不超过 600MB，超过 7 天的轮转文件和 run 目录会删除。清理扫描每 5 分钟执行一次（启动时额外执行一次），两次扫描之间可能短暂超出上限，下次扫描会收敛。
 
 **注意：以上均为模块级常量，目前没有对应的 CLI 参数或环境变量，调整需要改代码。**
 

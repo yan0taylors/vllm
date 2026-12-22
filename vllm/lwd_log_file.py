@@ -82,6 +82,9 @@ JOIN_TIMEOUT_S = 5.0
 MAINTENANCE_INTERVAL_S = 1.0
 """How often the owner checks the active file size."""
 
+PRUNE_INTERVAL_S = 5 * 60
+"""How often the owner scans the run directory for expired or oversized files."""
+
 COMPRESS_QUIET_S = 0.2
 """A rotated segment is compressed only after its size stopped changing.
 
@@ -103,7 +106,8 @@ PROCESS_KINDS = ("engine_core", "worker")
 
 _FILE_NAME_RE = re.compile(
     r"^lwd-(?P<role>[a-z]+)-i(?P<instance>\d+)-(?P<host>.+?)"
-    r"(?:\.(?P<sequence>\d+))?\.log(?P<state>\.gz\.tmp|\.gz|\.pending)?$"
+    r"(?:\.(?P<sequence>\d+)(?:\.(?P<timestamp>\d{8}T\d{6}))?)?"
+    r"\.log(?P<state>\.gz\.tmp|\.gz|\.pending)?$"
 )
 
 _LWD_MARK = "[Lwd] "
@@ -149,6 +153,7 @@ class _LwdLogFileName:
 
     sequence: int | None
     state: str
+    timestamp: str | None = None
 
 
 def _parse_file_name(name: str) -> _LwdLogFileName | None:
@@ -159,6 +164,7 @@ def _parse_file_name(name: str) -> _LwdLogFileName | None:
     return _LwdLogFileName(
         sequence=int(sequence) if sequence is not None else None,
         state=match["state"] or "",
+        timestamp=match["timestamp"],
     )
 
 
@@ -374,12 +380,11 @@ def _pending_segments(spec: LwdLogFileSpec, host: str) -> list[Path]:
 
 
 class LwdLogFileCompressor:
-    """Give rotated files their final form and prune old ones.
+    """Give rotated files their final form.
 
-    With compression on, that means gzip into `<base>.<seq>.log.gz`; with it
-    off, the rotated file is only renamed to `<base>.<seq>.log`. Either way the
-    rotated files of the run directory follow its age and size limits, so
-    turning compression off never lets them pile up.
+    With compression on, that means gzip into
+    `<base>.<seq>.<finish-time>.log.gz`; with it off, the rotated file is only
+    renamed to `<base>.<seq>.log`.
     """
 
     def __init__(self, spec: LwdLogFileSpec, host: str) -> None:
@@ -412,10 +417,6 @@ class LwdLogFileCompressor:
                 self._finish(pending)
             except OSError as exc:
                 _warn_console(f"cannot finish rotated file {pending}: {exc}")
-            try:
-                _prune_run_archives(self._spec.directory)
-            except OSError as exc:
-                _warn_console(f"cannot drop old log files: {exc}")
 
     def _wait_quiet(self, pending: Path) -> None:
         """Wait until no process appends to the rotated segment any more.
@@ -452,13 +453,14 @@ class LwdLogFileCompressor:
 
     def _compress(self, pending: Path) -> None:
         name = pending.name.removesuffix(".pending")
-        target = pending.with_name(f"{name}.gz")
+        stem = pending.name.removesuffix(".log.pending")
         partial = pending.with_name(f"{name}.gz.tmp")
         with (
             open(pending, "rb") as source,
             gzip.open(partial, "wb", compresslevel=self._spec.gzip_level) as compressed,
         ):
             shutil.copyfileobj(source, compressed)
+        target = pending.with_name(f"{stem}.{_timestamp_compact()}.log.gz")
         os.replace(partial, target)
         pending.unlink()
 
@@ -611,18 +613,21 @@ class LwdLogFileSink:
             self._lock_fd = None
 
     def _maintenance_loop(self) -> None:
+        next_prune = time.monotonic() + PRUNE_INTERVAL_S
         while not self._stop.is_set():
             time.sleep(MAINTENANCE_INTERVAL_S)
             try:
                 self._maintain_once()
             except OSError as exc:
                 _warn_console(f"cannot rotate the log file: {exc}")
+            if time.monotonic() >= next_prune:
+                try:
+                    _prune_run_archives(self._spec.directory)
+                except OSError as exc:
+                    _warn_console(f"cannot drop old log files: {exc}")
+                next_prune = time.monotonic() + PRUNE_INTERVAL_S
 
     def _maintain_once(self) -> None:
-        try:
-            _prune_run_archives(self._spec.directory)
-        except OSError as exc:
-            _warn_console(f"cannot drop old log files: {exc}")
         active = self._spec.directory / f"{self._spec.file_base(self._host)}.log"
         try:
             size = active.stat().st_size
