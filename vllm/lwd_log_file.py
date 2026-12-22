@@ -52,13 +52,13 @@ COMPRESS = True
 MAX_RUN_FILE_AGE_S = 7 * 24 * 60 * 60
 """Rotated files inside a run directory older than this are deleted."""
 
-MAX_RUN_ARCHIVE_BYTES = 24 * 1024 * 1024
+MAX_RUN_ARCHIVE_BYTES = 200 * 1024 * 1024
 """Total rotated file size of one run directory; oldest files go first."""
 
 MAX_RUN_DIR_AGE_S = 7 * 24 * 60 * 60
 """Run directories below `LOG_DIR` older than this are deleted."""
 
-MAX_RUN_DIRS_TOTAL_BYTES = 30 * 1024 * 1024
+MAX_RUN_DIRS_TOTAL_BYTES = 600 * 1024 * 1024
 """Total size of all run directories; oldest directories go first."""
 
 VLLM_FILE_LEVEL = logging.WARNING
@@ -82,7 +82,7 @@ JOIN_TIMEOUT_S = 5.0
 MAINTENANCE_INTERVAL_S = 1.0
 """How often the owner checks the active file size."""
 
-PRUNE_INTERVAL_S = 2 * 60
+PRUNE_INTERVAL_S = 1 * 60
 """How often the owner scans the run directory for expired or oversized files."""
 
 COMPRESS_QUIET_S = 0.2
