@@ -52,7 +52,7 @@ COMPRESS = True
 MAX_RUN_FILE_AGE_S = 10 * 60
 """Rotated files inside a run directory older than this are deleted."""
 
-MAX_RUN_ARCHIVE_BYTES = 200 * 1024 * 1024
+MAX_RUN_ARCHIVE_BYTES = 25 * 1024 * 1024
 """Total rotated file size of one run directory; oldest files go first."""
 
 MAX_RUN_DIR_AGE_S = 15 * 60
