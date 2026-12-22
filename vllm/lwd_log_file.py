@@ -52,13 +52,13 @@ COMPRESS = True
 MAX_RUN_FILE_AGE_S = 7 * 24 * 60 * 60
 """Rotated files inside a run directory older than this are deleted."""
 
-MAX_RUN_ARCHIVE_BYTES = 200 * 1024 * 1024
+MAX_RUN_ARCHIVE_BYTES = 5 * 1024 * 1024
 """Total rotated file size of one run directory; oldest files go first."""
 
 MAX_RUN_DIR_AGE_S = 7 * 24 * 60 * 60
 """Run directories below `LOG_DIR` older than this are deleted."""
 
-MAX_RUN_DIRS_TOTAL_BYTES = 600 * 1024 * 1024
+MAX_RUN_DIRS_TOTAL_BYTES = 30 * 1024 * 1024
 """Total size of all run directories; oldest directories go first."""
 
 VLLM_FILE_LEVEL = logging.WARNING
@@ -82,7 +82,7 @@ JOIN_TIMEOUT_S = 5.0
 MAINTENANCE_INTERVAL_S = 1.0
 """How often the owner checks the active file size."""
 
-PRUNE_INTERVAL_S = 5 * 60
+PRUNE_INTERVAL_S = 2 * 60
 """How often the owner scans the run directory for expired or oversized files."""
 
 COMPRESS_QUIET_S = 0.2
@@ -166,6 +166,16 @@ def _parse_file_name(name: str) -> _LwdLogFileName | None:
         state=match["state"] or "",
         timestamp=match["timestamp"],
     )
+
+
+def _archive_completed_at(parsed: _LwdLogFileName, mtime: float) -> float:
+    """Completion time from the archive name, or mtime for legacy files."""
+    if parsed.timestamp is not None:
+        try:
+            return datetime.strptime(parsed.timestamp, "%Y%m%dT%H%M%S").timestamp()
+        except ValueError:
+            pass
+    return mtime
 
 
 def _timestamp() -> str:
@@ -329,16 +339,18 @@ def _prune_run_archives(
 ) -> None:
     """Keep the rotated files of one run directory within the age/size limits.
 
-    Files older than `max_age_s` go first. If the rotated files that remain
-    still exceed `max_bytes`, the oldest of them are deleted until the total
-    fits. The active files and in-flight segments are never touched.
+    Age uses the compression completion time embedded in the file name, falling
+    back to mtime for legacy files without one. Files older than `max_age_s` go
+    first. If the rotated files that remain still exceed `max_bytes`, the oldest
+    by sequence are deleted until the total fits. The active files and in-flight
+    segments are never touched.
     """
     if max_age_s is None:
         max_age_s = MAX_RUN_FILE_AGE_S
     if max_bytes is None:
         max_bytes = MAX_RUN_ARCHIVE_BYTES
     now = time.time()
-    kept: list[tuple[float, str, Path, int]] = []
+    kept: list[tuple[int, str, Path, int]] = []
     for path in directory.iterdir():
         parsed = _parse_file_name(path.name)
         if (
@@ -351,10 +363,11 @@ def _prune_run_archives(
             stat = path.stat()
         except OSError:
             continue
-        if now - stat.st_mtime > max_age_s:
+        completed_at = _archive_completed_at(parsed, stat.st_mtime)
+        if now - completed_at > max_age_s:
             path.unlink(missing_ok=True)
             continue
-        kept.append((stat.st_mtime, path.name, path, stat.st_size))
+        kept.append((parsed.sequence, path.name, path, stat.st_size))
     total = sum(size for _, _, _, size in kept)
     if total <= max_bytes:
         return

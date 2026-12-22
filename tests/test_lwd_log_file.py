@@ -106,18 +106,21 @@ def test_owner_rotates_and_compresses(tmp_path: Path, monkeypatch: Any) -> None:
 def test_run_archives_follow_age_and_size_limits(
     tmp_path: Path, monkeypatch: Any
 ) -> None:
-    """Old rotated files go first, then the oldest ones until the size fits."""
+    """Legacy age falls back to mtime; size eviction order uses sequence."""
     base = "lwd-edge-i0-host"
     active = tmp_path / f"{base}.log"
     active.write_text("active")
     now = time.time()
+    recent_stamp = log_file._timestamp_compact()
     old = tmp_path / f"{base}.0001.log.gz"
     old.write_bytes(b"x" * 100)
     os.utime(old, (now - log_file.MAX_RUN_FILE_AGE_S - 60,) * 2)
-    second = tmp_path / f"{base}.0002.20260101T000000.log.gz"
+    second = tmp_path / f"{base}.0002.{recent_stamp}.log.gz"
     second.write_bytes(b"x" * 100)
-    third = tmp_path / f"{base}.0003.20260101T000001.log.gz"
+    os.utime(second, (now, now))
+    third = tmp_path / f"{base}.0003.{recent_stamp}.log.gz"
     third.write_bytes(b"x" * 100)
+    os.utime(third, (now - 60, now - 60))
     monkeypatch.setattr(log_file, "MAX_RUN_ARCHIVE_BYTES", 150)
 
     log_file._prune_run_archives(tmp_path)
@@ -128,6 +131,31 @@ def test_run_archives_follow_age_and_size_limits(
     assert active.exists()
 
 
+def test_archive_age_uses_filename_timestamp(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    """Filename completion time overrides mtime for age, old files use mtime."""
+    base = "lwd-edge-i0-host"
+    now = time.time()
+    stale = tmp_path / f"{base}.0001.20200101T000000.log.gz"
+    stale.write_bytes(b"x" * 100)
+    os.utime(stale, (now, now))
+    fresh_stamp = log_file._timestamp_compact()
+    fresh = tmp_path / f"{base}.0002.{fresh_stamp}.log.gz"
+    fresh.write_bytes(b"x" * 100)
+    old_mtime = now - log_file.MAX_RUN_FILE_AGE_S - 60
+    os.utime(fresh, (old_mtime, old_mtime))
+    legacy = tmp_path / f"{base}.0003.log.gz"
+    legacy.write_bytes(b"x" * 100)
+    os.utime(legacy, (old_mtime, old_mtime))
+
+    log_file._prune_run_archives(tmp_path)
+
+    assert not stale.exists()
+    assert fresh.exists()
+    assert not legacy.exists()
+
+
 def test_owner_prunes_on_interval(tmp_path: Path, monkeypatch: Any) -> None:
     """The maintenance thread runs the prune scan on its own period."""
     monkeypatch.setattr(log_file, "MAINTENANCE_INTERVAL_S", 0.01)
@@ -135,10 +163,8 @@ def test_owner_prunes_on_interval(tmp_path: Path, monkeypatch: Any) -> None:
     sink = LwdLogFileSink(_spec(tmp_path), is_owner=True)
     assert sink.start()
     try:
-        old = tmp_path / "lwd-edge-i0-host.0001.20260101T000000.log.gz"
+        old = tmp_path / "lwd-edge-i0-host.0001.20200101T000000.log.gz"
         old.write_bytes(b"x" * 100)
-        old_time = time.time() - log_file.MAX_RUN_FILE_AGE_S - 60
-        os.utime(old, (old_time, old_time))
         assert _wait_for(lambda: not old.exists())
     finally:
         sink.close()

@@ -56,6 +56,7 @@ flowchart LR
 
 - 文件名只含 `role` / `instance_id` / `hostname`，**不含 pid**，这是"一主机一文件"的关键。
 - 轮转段压缩完成时把完成时间 `YYYYmmddTHHMMSS` 写进压缩包名，方便按时间段定位日志；未压缩模式最终段仍为 `.NNNN.log`。旧的无时间戳 `.NNNN.log.gz` 仍可识别和清理。
+- 年龄统一按压缩完成时间判断：压缩包取文件名中的时间戳；无时间戳的旧压缩包和未压缩 `.log` 段回退到文件 `mtime`。超量清理按 `sequence` 递增顺序从旧到新删除，不依赖 `mtime`。
 - 非 `YYYYmmddTHHMMSS` 形状的目录不会被识别为 run 目录，也不会被清理。
 
 ### 3.1 每类记录的格式
