@@ -21,6 +21,7 @@ from typing import (
 from vllm import envs
 from vllm.config import VllmConfig
 from vllm.logger import init_logger
+from vllm.lwd_logger import lwd_logger
 from vllm.multimodal.utils import get_mm_features_in_window
 from vllm.utils.hashing import xxhash, xxhash_cbor
 from vllm.utils.math_utils import cdiv
@@ -862,8 +863,8 @@ def resolve_kv_cache_block_sizes(
     ]
     scheduler_block_size = math.lcm(*group_block_sizes)
 
-    logger.info_once("kv cache group sizes %s", tuple(group_block_sizes))
-    logger.info_once("kv lcm block sizes %s", scheduler_block_size)
+    lwd_logger.info_once("kv cache group sizes %s", tuple(group_block_sizes))
+    lwd_logger.info_once("kv lcm block sizes %s", scheduler_block_size)
 
     # Block hashes are only consumed by prefix caching and KV connectors
     # (P/D, offloading); when neither is active, keep hash_block_size equal
@@ -1098,7 +1099,7 @@ def update_kv_cache_capacity(
     pools = _kv_cache_device_name(vllm_config)
     if vllm_config.attention_config.hisparse_config is not None:
         pools += " + host"
-    logger.info_once(
+    lwd_logger.info_once(
         "%s KV cache size: %s tokens, "
         "Maximum concurrency for %s tokens per request: %.2fx",
         pools,

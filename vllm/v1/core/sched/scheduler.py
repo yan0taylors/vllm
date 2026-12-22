@@ -27,6 +27,7 @@ from vllm.distributed.kv_transfer.kv_connector.v1 import (
 from vllm.distributed.kv_transfer.kv_connector.v1.base import KVConnectorMetadata
 from vllm.distributed.kv_transfer.kv_connector.v1.metrics import KVConnectorStats
 from vllm.logger import init_logger
+from vllm.lwd_logger import lwd_logger
 from vllm.multimodal import MULTIMODAL_REGISTRY, MultiModalRegistry
 from vllm.multimodal.encoder_budget import MultiModalBudget
 from vllm.multimodal.utils import get_mm_features_in_window
@@ -394,7 +395,7 @@ class Scheduler(SchedulerInterface):
         if self.local_prefill_interval > 1:
             # Neither the hold nor its release is otherwise visible in logs or
             # stats, which makes a misapplied cadence hard to diagnose.
-            logger.info_once(
+            lwd_logger.info_once(
                 "Prefill cadence: applying prefill_schedule_interval=%d "
                 "locally (this engine is not DP-coordinated); prefill is held "
                 "until %d executed steps have passed since the last "
@@ -2951,7 +2952,7 @@ class Scheduler(SchedulerInterface):
         return self._pause_state
 
     def set_pause_state(self, pause_state: PauseState) -> None:
-        logger.info("setting pause state to %s", pause_state.name)
+        lwd_logger.info("setting pause state to %s", pause_state.name)
         self._pause_state = pause_state
 
     def _request_blocks_can_be_freed(self, request: Request) -> bool:

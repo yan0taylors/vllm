@@ -1949,7 +1949,7 @@ def init_distributed_environment(
                 distributed_init_method,
             )
     if not torch.distributed.is_initialized():
-        logger.info(
+        lwd_logger.info(
             "world_size=%d rank=%d local_rank=%d distributed_init_method=%s backend=%s",
             world_size,
             rank,
@@ -2269,7 +2269,7 @@ def initialize_model_parallel(
             backend,
             group_name="edp",
         )
-        logger.info_once(
+        lwd_logger.info_once(
             "Engram node-local DP group size: %d (TP=%d)",
             engram_dp_size,
             tensor_model_parallel_size,
@@ -2409,7 +2409,7 @@ def initialize_model_parallel(
     # If no EP group needed, _EP remains None
     # If no EPLB group needed, _EPLB remains None
 
-    logger.info_once(
+    lwd_logger.info_once(
         "rank %s in world size %s is assigned as "
         "DP rank %s, PP rank %s, PCP rank %s, "
         "TP rank %s, ETP rank %s, EP rank %s, EPLB rank %s",
@@ -2459,7 +2459,7 @@ def _export_lwd_gloo_fixport_env(topology: "Any", rank: int) -> None:
     base, span = band
     os.environ["GLOO_FIXPORT_BASE"] = str(base)
     os.environ["GLOO_FIXPORT_SPAN"] = str(span)
-    logger.info(
+    lwd_logger.info(
         "[lwd-gloofix] rank=%d world gloo band [%d, %d) from topology",
         rank,
         base,

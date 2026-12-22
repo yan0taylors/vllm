@@ -61,6 +61,7 @@ from vllm.distributed.weight_transfer import (
     WeightTransferEngineFactory,
 )
 from vllm.logger import init_logger
+from vllm.lwd_logger import lwd_logger
 from vllm.lora.request import LoRARequest
 from vllm.model_executor.layers.quantization.online.lm_head import (
     restore_quantized_lm_heads,
@@ -673,7 +674,7 @@ class Worker(WorkerBase):
                 "where kv_cache_memory_bytes is suggested and update it "
                 "correspondingly."
             )
-            logger.info(msg)
+            lwd_logger.info(msg)
             return reserve_mm_ipc_gpu_memory(
                 kv_cache_memory_bytes,
                 self.model_config.multimodal_config,
@@ -763,7 +764,7 @@ class Worker(WorkerBase):
             format_gib(free_gpu_memory - unrequested_memory),
         )
         logger.debug(profile_result)
-        logger.info_once(
+        lwd_logger.info_once(
             "Available KV cache memory: %s GiB",
             format_gib(self.available_kv_cache_memory_bytes),
         )
@@ -778,7 +779,7 @@ class Worker(WorkerBase):
                     round(current_util + cg_util_delta, 4),
                     1.0,
                 )
-                logger.info(
+                lwd_logger.info(
                     "CUDA graph memory profiling is enabled (default since "
                     "v0.21.0). The current --gpu-memory-utilization=%.4f is "
                     "equivalent to --gpu-memory-utilization=%.4f without "
@@ -962,7 +963,7 @@ class Worker(WorkerBase):
 
         # We skip EPLB here since we don't want to record dummy metrics
         for size in sorted(warmup_sizes, reverse=True):
-            logger.info("Compile and warming up model for size %d", size)
+            lwd_logger.info("Compile and warming up model for size %d", size)
             self.model_runner._dummy_run(
                 size,
                 skip_eplb=True,
@@ -994,7 +995,7 @@ class Worker(WorkerBase):
         ):
             GiB = lambda b: round(b / GiB_bytes, 2)
             diff = abs(cuda_graph_memory_bytes - self.cudagraph_memory_estimate)
-            logger.info(
+            lwd_logger.info(
                 "CUDA graph pool memory: %s GiB (actual), %s GiB (estimated), "
                 "difference: %s GiB (%.1f%%).",
                 GiB(cuda_graph_memory_bytes),
@@ -1057,7 +1058,7 @@ class Worker(WorkerBase):
                 f"{format_gib(self.available_kv_cache_memory_bytes)} GiB."
             )
 
-            logger.info(msg)
+            lwd_logger.info(msg)
 
             maybe_save_startup_plan(self, kv_cache_memory_bytes_to_requested_limit)
 

@@ -45,6 +45,7 @@ from vllm.distributed.parallel_state import (
 from vllm.envs import enable_envs_cache
 from vllm.logger import configure_logging, init_logger
 from vllm.lwd_log_file import configure_lwd_log_file
+from vllm.lwd_logger import lwd_logger
 from vllm.platforms import current_platform
 from vllm.tracing import instrument, maybe_init_worker_tracer
 from vllm.utils import numa_utils
@@ -166,7 +167,7 @@ class MultiprocExecutor(Executor):
             # each dp will have its own leader multiproc executor.
             max_chunk_bytes = envs.VLLM_MQ_MAX_CHUNK_BYTES_MB * 1024 * 1024
             mq_connect_ip = get_ip()
-            logger.info(
+            lwd_logger.info(
                 "DP group leader: node_rank=%d, node_rank_within_dp=%d, "
                 "master_addr=%s, mq_connect_ip=%s (local), "
                 "world_size=%d, local_world_size=%d",
@@ -579,14 +580,14 @@ class MultiprocExecutor(Executor):
         initial_count = len(active_procs())
 
         # Give processes time to clean themselves up properly first
-        logger.info(
+        lwd_logger.info(
             "[shutdown] Executor: waiting for worker exit count=%d",
             initial_count,
         )
         if wait_for_termination(
             active_procs(), timeout=envs.VLLM_WORKER_SHUTDOWN_TIMEOUT_SECONDS
         ):
-            logger.info_once("[shutdown] Executor: all workers exited gracefully")
+            lwd_logger.info_once("[shutdown] Executor: all workers exited gracefully")
             return
 
         # Send SIGTERM if still running

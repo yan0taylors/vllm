@@ -7,6 +7,7 @@ from collections.abc import Generator
 
 from vllm.config import CompilationMode, VllmConfig
 from vllm.logger import init_logger
+from vllm.lwd_logger import lwd_logger
 
 logger = init_logger(__name__)
 
@@ -37,7 +38,7 @@ def monitor_torch_compile(
     compilation_config = vllm_config.compilation_config
     log_prefix = f"[{tag}] " if tag else ""
     if announce_start and compilation_config.mode == CompilationMode.VLLM_COMPILE:
-        logger.info("%sStarting torch.compile", log_prefix)
+        lwd_logger.info("%sStarting torch.compile", log_prefix)
     depyf_cm = None
     path = vllm_config.compile_debug_dump_path()
     if compilation_config.mode == CompilationMode.VLLM_COMPILE and path:
@@ -59,7 +60,7 @@ def monitor_torch_compile(
                 compilation_config.encoder_compilation_time += total_compile_time
             else:
                 compilation_config.compilation_time += total_compile_time
-            logger.info(message, log_prefix, total_compile_time)
+            lwd_logger.info(message, log_prefix, total_compile_time)
     finally:
         if depyf_cm is not None:
             try:
@@ -88,7 +89,7 @@ def monitor_profiling_run(tag: str = "") -> Generator[None, None, None]:
         "all compilation should be complete before the profiling run starts."
     )
     log_prefix = f"[{tag}] " if tag else ""
-    logger.info(
+    lwd_logger.info(
         "%sInitial profiling/warmup run took %.2f s",
         log_prefix,
         elapsed,

@@ -33,6 +33,7 @@ from vllm.distributed.ec_transfer.ec_connector.encoder_output_width import (
 from vllm.envs import enable_envs_cache
 from vllm.exceptions import VLLMValidationError
 from vllm.logger import configure_logging, init_logger
+from vllm.lwd_logger import lwd_logger
 from vllm.logging_utils.dump_input import dump_engine_exception
 from vllm.lora.request import LoRARequest
 from vllm.lwd_log_file import configure_lwd_log_file
@@ -134,7 +135,7 @@ class EngineCore:
 
         self.vllm_config = vllm_config
         if not vllm_config.parallel_config.data_parallel_rank_local:
-            logger.info(
+            lwd_logger.info(
                 "Initializing a V1 LLM engine (v%s) with config: %s",
                 VLLM_VERSION,
                 vllm_config,
@@ -265,12 +266,12 @@ class EngineCore:
             for spec in worker_specs.values()
         ):
             if vllm_config.scheduler_config.enable_chunked_prefill:
-                logger.info(
+                lwd_logger.info(
                     "Disabling chunked prefill: model has non-causal attention layers."
                 )
                 vllm_config.scheduler_config.enable_chunked_prefill = False
             if vllm_config.cache_config.enable_prefix_caching:
-                logger.info(
+                lwd_logger.info(
                     "Disabling prefix caching: model has non-causal attention layers."
                 )
                 vllm_config.cache_config.enable_prefix_caching = False
@@ -383,7 +384,7 @@ class EngineCore:
         compile_time = vllm_config.compilation_config.compilation_time
         encoder_compile_time = vllm_config.compilation_config.encoder_compilation_time
         if encoder_compile_time > 0:
-            logger.info_once(
+            lwd_logger.info_once(
                 "init engine (profile, create kv cache, warmup model) took "
                 "%.2f s (compilation: %.2f s — language_model: %.2f s, "
                 "encoder: %.2f s)",
@@ -393,14 +394,14 @@ class EngineCore:
                 encoder_compile_time,
             )
         elif compile_time > 0:
-            logger.info_once(
+            lwd_logger.info_once(
                 "init engine (profile, create kv cache, warmup model) took "
                 "%.2f s (compilation: %.2f s)",
                 elapsed,
                 compile_time,
             )
         else:
-            logger.info_once(
+            lwd_logger.info_once(
                 "init engine (profile, create kv cache, warmup model) took %.2f s",
                 elapsed,
             )
@@ -1013,7 +1014,7 @@ class EngineCore:
             except Exception as e:
                 future.set_exception(e)
 
-        logger.info("Waiting for in-flight requests to complete before sleeping...")
+        lwd_logger.info("Waiting for in-flight requests to complete before sleeping...")
         pause_future.add_done_callback(pause_complete)
         return future
 
@@ -1275,7 +1276,7 @@ class EngineCoreProc(EngineCore):
                 if not input_thread.is_alive():
                     raise RuntimeError("Input socket thread died during startup")
                 assert addresses.coordinator_input is not None
-                logger.info("Waiting for READY message from DP Coordinator...")
+                lwd_logger.info("Waiting for READY message from DP Coordinator...")
 
     @contextmanager
     def _perform_handshakes(
@@ -1516,7 +1517,7 @@ class EngineCoreProc(EngineCore):
             def signal_handler(signum, frame):
                 nonlocal shutdown_requested
                 signal_name = signal.Signals(signum).name
-                logger.info(
+                lwd_logger.info(
                     "[shutdown] EngineCore: trigger received signal=%s",
                     signal_name,
                 )
@@ -1622,7 +1623,7 @@ class EngineCoreProc(EngineCore):
             engine_core.run_busy_loop()
 
         except SystemExit as e:
-            logger.info_once("[shutdown] EngineCore: exiting busy loop")
+            lwd_logger.info_once("[shutdown] EngineCore: exiting busy loop")
             clean_shutdown = (
                 e.code in (None, 0)
                 and engine_core is not None
@@ -1761,7 +1762,7 @@ class EngineCoreProc(EngineCore):
             shutdown_timeout = self.vllm_config.shutdown_timeout
             mode = "abort" if shutdown_timeout == 0 else "drain"
 
-            logger.info(
+            lwd_logger.info(
                 "[shutdown] EngineCore: start mode=%s timeout=%ds",
                 mode,
                 shutdown_timeout,
@@ -1770,7 +1771,7 @@ class EngineCoreProc(EngineCore):
             if shutdown_timeout == 0:
                 num_requests = self.scheduler.get_num_unfinished_requests()
                 if num_requests > 0:
-                    logger.info(
+                    lwd_logger.info(
                         "[shutdown] EngineCore: aborting in-flight requests count=%d",
                         num_requests,
                     )
@@ -1781,7 +1782,7 @@ class EngineCoreProc(EngineCore):
             else:
                 num_requests = self.scheduler.get_num_unfinished_requests()
                 if num_requests > 0:
-                    logger.info(
+                    lwd_logger.info(
                         "[shutdown] EngineCore: draining in-flight requests "
                         "count=%d timeout=%ds",
                         num_requests,
@@ -1792,7 +1793,7 @@ class EngineCoreProc(EngineCore):
 
         # Exit when no work remaining
         if not self.has_work():
-            logger.info(
+            lwd_logger.info(
                 "[shutdown] EngineCore: request processing complete; "
                 "starting resource teardown"
             )

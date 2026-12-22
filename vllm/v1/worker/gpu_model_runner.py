@@ -56,6 +56,7 @@ from vllm.forward_context import (
     set_forward_context,
 )
 from vllm.logger import init_logger
+from vllm.lwd_logger import lwd_logger
 from vllm.lora.layers import LoRAMapping, LoRAMappingType
 from vllm.model_executor.layers.attention import Attention
 from vllm.model_executor.layers.attention_layer_base import AttentionLayerBase
@@ -6090,12 +6091,12 @@ class GPUModelRunner(
                 # LWD roles that do not own the vision tower have no encoder to
                 # profile: the edge encodes and ships prompt embeddings. The
                 # encoder cache itself is created unconditionally.
-                logger.info(
+                lwd_logger.info(
                     "Skipping multimodal encoder profiling: the vision tower "
                     "belongs to the other LWD role."
                 )
             elif mm_config is not None and mm_config.skip_mm_profiling:
-                logger.info(
+                lwd_logger.info(
                     "Skipping memory profiling for multimodal encoder and "
                     "encoder cache."
                 )
@@ -6322,7 +6323,7 @@ class GPUModelRunner(
                 f"(largest={encoder_cudagraph_manager.token_budgets[-1]})"
             )
 
-        logger.info("Profiling CUDA graph memory: %s", ", ".join(graph_groups))
+        lwd_logger.info("Profiling CUDA graph memory: %s", ", ".join(graph_groups))
 
         # Use a temporary pool for profiling to avoid fragmentation in the main pool.
         profiling_pool = current_platform.graph_pool_handle()
@@ -6534,7 +6535,7 @@ class GPUModelRunner(
         elapsed_time = end_time - start_time
         cuda_graph_size = start_free_gpu_memory - end_free_gpu_memory
         # This usually takes 5~20 seconds.
-        logger.info_once(
+        lwd_logger.info_once(
             "Graph capturing finished in %.0f secs, took %.2f GiB",
             elapsed_time,
             cuda_graph_size / (1 << 30),

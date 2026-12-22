@@ -31,6 +31,7 @@ from vllm.config import CompilationConfig, CUDAGraphMode, VllmConfig
 from vllm.config.compilation import DynamicShapesType
 from vllm.config.utils import Range, hash_factors
 from vllm.logger import init_logger
+from vllm.lwd_logger import lwd_logger
 from vllm.logging_utils import lazy
 from vllm.platforms import current_platform
 from vllm.tracing import instrument, instrument_manual
@@ -1120,7 +1121,9 @@ class VllmBackend:
         disable_cache = disable_cache or is_v1_ngram_gpu_enabled
 
         if disable_cache:
-            logger.info("%svLLM's torch.compile cache is disabled.", self._log_prefix())
+            lwd_logger.info(
+                "%svLLM's torch.compile cache is disabled.", self._log_prefix()
+            )
         else:
             logger.info(
                 "%sUsing cache directory: %s for vLLM's torch.compile",
