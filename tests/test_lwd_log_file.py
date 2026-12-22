@@ -4,6 +4,7 @@
 
 import gzip
 import logging
+import os
 import socket
 import time
 from pathlib import Path
@@ -12,6 +13,7 @@ from typing import Any
 import pytest
 
 import vllm.lwd_log_file as log_file
+import vllm.lwd_logger as lwd_logger_mod
 from vllm.logger import _FORMAT as _VLLM_FORMAT
 from vllm.lwd_log_file import (
     LwdLogFileHandler,
@@ -33,7 +35,6 @@ def _spec(tmp_path: Path, **overrides: Any) -> LwdLogFileSpec:
         "instance_id": 0,
         "run_stamp": RUN_STAMP,
         "max_file_bytes": 1024 * 1024,
-        "max_files": 10,
     }
     params.update(overrides)
     return LwdLogFileSpec(**params)
@@ -77,7 +78,7 @@ def test_owner_rotates_and_compresses(tmp_path: Path, monkeypatch: Any) -> None:
     """Past the size limit the owner replaces the file and gzips the segment."""
     monkeypatch.setattr(log_file, "MAINTENANCE_INTERVAL_S", 0.01)
     monkeypatch.setattr(log_file, "COMPRESS_QUIET_S", 0)
-    sink = LwdLogFileSink(_spec(tmp_path, max_file_bytes=400, max_files=100), True)
+    sink = LwdLogFileSink(_spec(tmp_path, max_file_bytes=400), True)
     assert sink.start()
     try:
         for index in range(20):
@@ -95,26 +96,29 @@ def test_owner_rotates_and_compresses(tmp_path: Path, monkeypatch: Any) -> None:
     assert "record 19 " in surviving
 
 
-def test_only_the_newest_files_survive(tmp_path: Path, monkeypatch: Any) -> None:
-    """Past `max_files` rotations the oldest sequences are deleted."""
-    monkeypatch.setattr(log_file, "MAINTENANCE_INTERVAL_S", 0.01)
-    monkeypatch.setattr(log_file, "COMPRESS_QUIET_S", 0)
-    sink = LwdLogFileSink(_spec(tmp_path, max_file_bytes=300, max_files=2), True)
-    assert sink.start()
-    try:
-        for index in range(40):
-            sink.write_line(f"record {index:02d} " + "x" * 180, logging.INFO)
-        assert _wait_for(lambda: len(_rotated(tmp_path)) >= 2)
-    finally:
-        sink.close()
+def test_run_archives_follow_age_and_size_limits(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    """Old rotated files go first, then the oldest ones until the size fits."""
+    base = "lwd-edge-i0-host"
+    active = tmp_path / f"{base}.log"
+    active.write_text("active")
+    now = time.time()
+    old = tmp_path / f"{base}.0001.log.gz"
+    old.write_bytes(b"x" * 100)
+    os.utime(old, (now - log_file.MAX_RUN_FILE_AGE_S - 60,) * 2)
+    second = tmp_path / f"{base}.0002.log.gz"
+    second.write_bytes(b"x" * 100)
+    third = tmp_path / f"{base}.0003.log.gz"
+    third.write_bytes(b"x" * 100)
+    monkeypatch.setattr(log_file, "MAX_RUN_ARCHIVE_BYTES", 150)
 
-    assert sink.path is not None
-    assert len(_rotated(tmp_path)) <= 2
-    surviving = sink.path.read_text() + "".join(
-        _read_gzip(path) for path in _rotated(tmp_path)
-    )
-    assert "record 39 " in surviving
-    assert "record 00 " not in surviving
+    log_file._prune_run_archives(tmp_path)
+
+    assert not old.exists()
+    assert not second.exists()
+    assert third.exists()
+    assert active.exists()
 
 
 def test_non_owner_follows_the_owner_rotation(tmp_path: Path) -> None:
@@ -158,11 +162,12 @@ def test_second_owner_gives_up_the_file(tmp_path: Path) -> None:
         first.close()
 
 
-def test_run_directories_keep_the_newest_three(
+def test_run_directories_older_than_limit_are_deleted(
     tmp_path: Path, monkeypatch: Any
 ) -> None:
-    """A new service start prunes older start directories past the limit."""
+    """A new service start deletes start directories past the age limit."""
     monkeypatch.setattr(log_file, "RUN_DIR_MIN_AGE_S", 0)
+    old_time = time.time() - log_file.MAX_RUN_DIR_AGE_S - 60
     for stamp in (
         "20260101T000000",
         "20260102T000000",
@@ -171,12 +176,15 @@ def test_run_directories_keep_the_newest_three(
     ):
         run = tmp_path / stamp
         run.mkdir()
-        (run / "lwd-edge-i0-host.log").write_text("x")
+        log = run / "lwd-edge-i0-host.log"
+        log.write_text("x")
+        if stamp < "20260103T000000":
+            os.utime(log, (old_time, old_time))
+            os.utime(run, (old_time, old_time))
 
-    _drop_old_runs(tmp_path, "20260104T000000", keep=3)
+    _drop_old_runs(tmp_path, "20260104T000000")
 
     assert sorted(path.name for path in tmp_path.iterdir()) == [
-        "20260102T000000",
         "20260103T000000",
         "20260104T000000",
     ]
@@ -194,48 +202,90 @@ def test_recent_run_directory_is_never_deleted(tmp_path: Path) -> None:
         run.mkdir()
         (run / "lwd-edge-i0-host.log").write_text("x")
 
-    _drop_old_runs(tmp_path, "20260104T000000", keep=3)
+    _drop_old_runs(tmp_path, "20260104T000000")
 
     assert len(list(tmp_path.iterdir())) == 4
 
 
-def test_file_holds_lwd_info_and_vllm_warnings_only(tmp_path: Path) -> None:
-    """`lwd_logger` INFO lands in the file; native vLLM INFO stays out."""
+def test_run_directories_over_total_size_drop_oldest(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    """Past the total size limit the oldest start directories are removed."""
+    monkeypatch.setattr(log_file, "RUN_DIR_MIN_AGE_S", 0)
+    monkeypatch.setattr(log_file, "MAX_RUN_DIRS_TOTAL_BYTES", 150)
+    old_time = time.time() - 3600
+    for stamp in (
+        "20260101T000000",
+        "20260102T000000",
+        "20260103T000000",
+        "20260104T000000",
+    ):
+        run = tmp_path / stamp
+        run.mkdir()
+        log = run / "lwd-edge-i0-host.log"
+        log.write_bytes(b"x" * 100)
+        os.utime(log, (old_time, old_time))
+        os.utime(run, (old_time, old_time))
+
+    _drop_old_runs(tmp_path, "20260104T000000")
+
+    assert sorted(path.name for path in tmp_path.iterdir()) == [
+        "20260104T000000",
+    ]
+
+
+def test_lwd_level_gates_console_and_file(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    """VLLM_LWD_LOG_LEVEL sets the console and file level of `lwd_logger`."""
+    monkeypatch.setenv("VLLM_LWD_LOG_LEVEL", "INFO")
     sink = LwdLogFileSink(_spec(tmp_path), is_owner=True)
     assert sink.start()
     vllm_logger = logging.getLogger("vllm")
     lwd_logger = logging.getLogger("lwd")
-    lwd_file_logger = logging.getLogger("lwd.file")
     handlers = [
-        LwdLogFileHandler(sink, log_file.LWD_FILE_LEVEL, _LWD_FORMAT),
+        LwdLogFileHandler(sink, logging.INFO, _LWD_FORMAT),
         LwdLogFileHandler(sink, log_file.VLLM_FILE_LEVEL, _VLLM_FORMAT),
-        LwdLogFileHandler(sink, log_file.LWD_FILE_LOGGER_LEVEL, _LWD_FORMAT),
     ]
-    previous = (vllm_logger.level, lwd_logger.level, lwd_file_logger.level)
+    previous_levels = (
+        vllm_logger.level,
+        lwd_logger.level,
+        [(handler, handler.level) for handler in lwd_logger.handlers],
+    )
     attach_lwd_log_file_handlers(*handlers)
     try:
+        assert lwd_logger.level == logging.INFO
+        assert handlers[0].level == logging.INFO
+        assert [
+            handler.level
+            for handler in lwd_logger.handlers
+            if handler not in handlers
+        ] == [logging.INFO]
+
         vllm_logger.info("vllm info must stay out")
         vllm_logger.warning("vllm warning must land")
+        lwd_logger.debug("lwd debug must stay out")
         lwd_logger.info("lwd info must land")
         lwd_logger.warning("lwd warning must land")
-        lwd_file_logger.info("call site record must land")
         assert sink.path is not None
         assert _wait_for(
-            lambda: "call site record must land" in sink.path.read_text()
-            and "lwd info must land" in sink.path.read_text()
+            lambda: "lwd info must land" in sink.path.read_text()
             and "lwd warning must land" in sink.path.read_text()
             and "vllm warning must land" in sink.path.read_text()
         )
         content = sink.path.read_text()
         assert "vllm info must stay out" not in content
+        assert "lwd debug must stay out" not in content
     finally:
+        lwd_logger_mod._file_handlers.pop("lwd", None)
+        lwd_logger_mod._file_handlers.pop("vllm", None)
         for handler in handlers:
             vllm_logger.removeHandler(handler)
             lwd_logger.removeHandler(handler)
-            lwd_file_logger.removeHandler(handler)
-        vllm_logger.setLevel(previous[0])
-        lwd_logger.setLevel(previous[1])
-        lwd_file_logger.setLevel(previous[2])
+        vllm_logger.setLevel(previous_levels[0])
+        lwd_logger.setLevel(previous_levels[1])
+        for handler, level in previous_levels[2]:
+            handler.setLevel(level)
         sink.close()
 
 

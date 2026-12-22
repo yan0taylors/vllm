@@ -30,17 +30,12 @@ import threading
 
 import regex as re
 
-try:  # normal deployment: the vllm package loggers
-    from vllm.logger import init_logger
-    from vllm.lwd_logger import lwd_file_logger, lwd_logger
-
-    logger = init_logger(__name__)
+try:  # normal deployment: the vllm package logger
+    from vllm.lwd_logger import lwd_logger
 except ImportError:  # standalone (walk-test loads this file by path)
     import logging
 
-    logger = logging.getLogger("vllm.v1.lwd_comm.data_comm.uct")
-    lwd_file_logger = logger
-    lwd_logger = logger
+    lwd_logger = logging.getLogger("vllm.v1.lwd_comm.data_comm.uct")
 
 # --------------------------------------------------------------------- #
 # library loading (libuct + libucs, same names UCP loads)                #
@@ -76,9 +71,9 @@ def _log_rev_once() -> None:
         _rev_logged = True
         # error level on purpose: the deployment log must prove which
         # revision is running without any log-level tuning
-        lwd_file_logger.info("[uct] libuct bindings loaded: %s", _REV)
+        lwd_logger.info("[uct] libuct bindings loaded: %s", _REV)
         negate, entries = _net_devices_entries()
-        lwd_file_logger.info(
+        lwd_logger.info(
             "[uct] UCX_NET_DEVICES=%r -> %d entry(ies) %r%s",
             os.environ.get("UCX_NET_DEVICES", ""),
             len(entries),
@@ -925,7 +920,7 @@ def _uct_find_resource_unlocked(dev_name: str, tl_name: str) -> dict:
     auto = not dev_name
     negate, entries = _net_devices_entries()
     if auto:
-        lwd_file_logger.info(
+        lwd_logger.info(
             "[uct][discover] dev_name not configured: filtering %d "
             "UCX_NET_DEVICES entry(ies) %r (UCP allow-list semantics, "
             "order not meaningful)",
@@ -933,7 +928,7 @@ def _uct_find_resource_unlocked(dev_name: str, tl_name: str) -> dict:
             entries,
         )
     else:
-        lwd_file_logger.info(
+        lwd_logger.info(
             "[uct][discover] dev_name configured: %r",
             dev_name,
         )
@@ -944,7 +939,7 @@ def _uct_find_resource_unlocked(dev_name: str, tl_name: str) -> dict:
     rc = u.uct_query_components(ctypes.byref(components), ctypes.byref(n_components))
     if rc != _UCS_OK or not components or n_components.value <= 0:
         raise RuntimeError("uct_query_components returned no components")
-    lwd_file_logger.info(
+    lwd_logger.info(
         "[uct][discover] uct_query_components: %d component(s)",
         n_components.value,
     )
@@ -976,14 +971,14 @@ def _uct_find_resource_unlocked(dev_name: str, tl_name: str) -> dict:
                 continue
             count = attr.md_resource_count
             if count == 0:
-                lwd_file_logger.info(
+                lwd_logger.info(
                     "[uct][discover] component[%d] %s: 0 md resources",
                     ci,
                     attr.name.decode(errors="replace"),
                 )
                 continue
             comp_name = attr.name.decode(errors="replace")
-            lwd_file_logger.info(
+            lwd_logger.info(
                 "[uct][discover] component[%d] %s: %d md resource(s)",
                 ci,
                 comp_name,
@@ -1019,7 +1014,7 @@ def _uct_find_resource_unlocked(dev_name: str, tl_name: str) -> dict:
                 md_name = md_array[mi].md_name
                 # uct_md_config_read takes env_prefix/filename -- NOT the
                 # md name (uct_hello_world.c:343-345)
-                lwd_file_logger.info(
+                lwd_logger.info(
                     "[uct][discover] component[%d] %s: opening md %r",
                     ci,
                     comp_name,
@@ -1067,7 +1062,7 @@ def _uct_find_resource_unlocked(dev_name: str, tl_name: str) -> dict:
                             r = tls[ti]
                             r_tl = r.tl_name.decode()
                             r_dev = r.dev_name.decode()
-                            lwd_file_logger.info(
+                            lwd_logger.info(
                                 "[uct][discover] md %r: tl resource %r/%r",
                                 md_name.decode(errors="replace"),
                                 r_dev,
@@ -1099,7 +1094,7 @@ def _uct_find_resource_unlocked(dev_name: str, tl_name: str) -> dict:
         # any failure inside the walk (including ctypes argument errors
         # and undefined names) must be self-describing in the log: the
         # channel supervisor retries silently otherwise
-        logger.exception("[uct][discover] discovery walk raised -- full traceback")
+        lwd_logger.exception("[uct][discover] discovery walk raised -- full traceback")
         raise
     finally:
         # the components themselves are library-global singletons; this
@@ -1107,7 +1102,7 @@ def _uct_find_resource_unlocked(dev_name: str, tl_name: str) -> dict:
         # stays valid
         u.uct_release_component_list(components)
     if not candidates:
-        logger.error(
+        lwd_logger.error(
             "[uct][discover] NO %s resource: %d component(s) tried, resources seen: %s",
             tl_name,
             n_components.value,
@@ -1125,7 +1120,7 @@ def _uct_find_resource_unlocked(dev_name: str, tl_name: str) -> dict:
                 break
         if winner is None:
             winner = candidates[0]
-            logger.error(
+            lwd_logger.error(
                 "[uct][discover] NO %s resource matches device %r "
                 "(configured dev_name); falling back to %r -- this is "
                 "the 'failed to find port' risk device",
@@ -1154,7 +1149,7 @@ def _uct_find_resource_unlocked(dev_name: str, tl_name: str) -> dict:
         if not survivors:
             # fail-fast: the silent candidates[0] fallback put links on
             # an IP-less NIC (the 1210 edge incident's second error)
-            logger.error(
+            lwd_logger.error(
                 "[uct][discover] UCX_NET_DEVICES=%r matched NO %s "
                 "resource; NOT falling back to the first device "
                 "(available: %s)",
@@ -1183,7 +1178,7 @@ def _uct_find_resource_unlocked(dev_name: str, tl_name: str) -> dict:
                     )
     else:
         winner = candidates[0]
-    lwd_file_logger.info(
+    lwd_logger.info(
         "[uct][discover] selected %r/%r from %d candidate(s); this "
         "dev_name is what uct_iface_open receives",
         winner["dev_name"],

@@ -71,8 +71,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from vllm.logger import init_logger
-from vllm.lwd_logger import lwd_file_logger, lwd_logger
+from vllm.lwd_logger import lwd_logger
 from vllm.v1.lwd_comm.data_comm import sock as _sock
 from vllm.v1.lwd_comm.data_comm.uct import _UCS_OK
 from vllm.v1.lwd_comm.data_comm.uct_link import (
@@ -85,8 +84,6 @@ from vllm.v1.lwd_comm.data_comm.uct_link import (
     parse_caps_mtu,
 )
 from vllm.v1.lwd_comm.data_comm.ucx_pool import LwdUcxBlock, LwdUcxBlockPool
-
-logger = init_logger(__name__)
 
 
 class LwdHostDoneEvent:
@@ -348,7 +345,7 @@ class LwdUcxOp:
             try:
                 cb(self)
             except Exception:  # noqa: BLE001
-                logger.exception("[ucx-chan] op cb error tag=%s", self.tag)
+                lwd_logger.exception("[ucx-chan] op cb error tag=%s", self.tag)
 
     def done(self) -> bool:
         return self._ev.is_set()
@@ -459,7 +456,7 @@ class LwdUcxChannel:
         rebuild the link automatically after a break."""
         ch = cls(cfg, name=f"cli:{host}:{port}")
         ch._role = "connect"
-        logger.warning(
+        lwd_logger.warning(
             "[ucx-chan] %s connect token=%#x hs=%ss",
             ch._name,
             ch._token,
@@ -500,7 +497,7 @@ class LwdUcxChannel:
             daemon=True,
         )
         ch._acc_thread.start()
-        logger.warning(
+        lwd_logger.warning(
             "[ucx-chan] %s handshake listening on %s:%d", ch._name, host, port
         )
         return ch
@@ -713,7 +710,7 @@ class LwdUcxChannel:
                     else ""
                 )
                 if tries % 10 == 1:
-                    logger.warning(
+                    lwd_logger.warning(
                         "[ucx-chan] %s connect %s:%d deferred (%r), retrying "
                         "(backoff %.1fs)%s",
                         self._name,
@@ -729,7 +726,7 @@ class LwdUcxChannel:
             except Exception as exc:  # noqa: BLE001
                 tries += 1
                 if tries % 10 == 1:
-                    logger.warning(
+                    lwd_logger.warning(
                         "[ucx-chan] %s connect failed (%r), backoff %.1fs",
                         self._name,
                         exc,
@@ -753,7 +750,7 @@ class LwdUcxChannel:
             except OSError as exc:
                 if self._stopped:
                     break
-                logger.error(
+                lwd_logger.error(
                     "[ucx-chan] %s accept failed on port %d: %r",
                     self._name,
                     port,
@@ -763,14 +760,14 @@ class LwdUcxChannel:
                 continue
             try:
                 self._linkq.put(self._build_from_fd(fd))
-                logger.warning(
+                lwd_logger.warning(
                     "[ucx-chan] %s accepted from %s port %d",
                     self._name,
                     peer,
                     port,
                 )
             except Exception as exc:  # noqa: BLE001
-                logger.error(
+                lwd_logger.error(
                     "[ucx-chan] %s handshake with %s failed: %r",
                     self._name,
                     peer,
@@ -784,7 +781,7 @@ class LwdUcxChannel:
         # every stage below logs its own completion, and the except logs
         # the full traceback: the supervisor retries silently otherwise
         # and a half-built link leaves no trace of WHY
-        lwd_file_logger.info(
+        lwd_logger.info(
             "[ucx-chan][hs] %s: building link towards %s:%d",
             self._name,
             host,
@@ -793,7 +790,7 @@ class LwdUcxChannel:
         try:
             link = _Link(self)
         except Exception:
-            logger.exception(
+            lwd_logger.exception(
                 "[ucx-chan][hs] %s: UCT link construction failed",
                 self._name,
             )
@@ -803,7 +800,7 @@ class LwdUcxChannel:
             if self._cfg_traffic_class is not None:
                 _sock.c_set_tos(fd, self._cfg_traffic_class)
             _sock.c_connect_timeout(fd, host, port, self._hs_timeout_s)
-            lwd_file_logger.info(
+            lwd_logger.info(
                 "[ucx-chan][hs] %s: TCP connected to %s:%d",
                 self._name,
                 host,
@@ -820,7 +817,7 @@ class LwdUcxChannel:
                 link.caps_blob,
             )
             _sock.c_send_bytes(fd, mine)
-            lwd_file_logger.info(
+            lwd_logger.info(
                 "[ucx-chan][hs] %s: hello sent (%d bytes, %d slots)",
                 self._name,
                 len(mine),
@@ -832,7 +829,7 @@ class LwdUcxChannel:
                 hdr, self._block_bytes, self._token
             )
             caps = _hs_recv_exact(fd, caps_len) if caps_len else b""
-            lwd_file_logger.info(
+            lwd_logger.info(
                 "[ucx-chan][hs] %s: peer hello parsed (max_msg=%d "
                 "session=%d n_slots=%d caps_len=%d am_max %d->%d)",
                 self._name,
@@ -850,7 +847,7 @@ class LwdUcxChannel:
             # the body starts after the fixed header: the peer's
             # pack_addresses() blob is the first part of the caps
             link.connect_peer(caps)
-            lwd_file_logger.info(
+            lwd_logger.info(
                 "[ucx-chan][hs] %s: uct_ep_connect_to_ep done -- link up",
                 self._name,
             )
@@ -881,7 +878,7 @@ class LwdUcxChannel:
         try:
             link = _Link(self)
         except Exception:
-            logger.exception(
+            lwd_logger.exception(
                 "[ucx-chan][hs] %s: UCT link construction failed (serve)",
                 self._name,
             )
@@ -895,7 +892,7 @@ class LwdUcxChannel:
                 hdr, self._block_bytes, self._token
             )
             caps = _hs_recv_exact(fd, caps_len) if caps_len else b""
-            lwd_file_logger.info(
+            lwd_logger.info(
                 "[ucx-chan][hs] %s: peer hello parsed (serve: max_msg=%d "
                 "session=%d n_slots=%d caps_len=%d am_max %d->%d)",
                 self._name,
@@ -920,13 +917,13 @@ class LwdUcxChannel:
             link.peer_am_max = peer_am
             link.set_peer_caps(n_slots, caps)
             link.connect_peer(caps)
-            lwd_file_logger.info(
+            lwd_logger.info(
                 "[ucx-chan][hs] %s: uct_ep_connect_to_ep done -- link up (serve)",
                 self._name,
             )
             link.tcp_fd = fd
         except Exception:
-            logger.exception(
+            lwd_logger.exception(
                 "[ucx-chan][hs] %s: handshake on accepted fd failed",
                 self._name,
             )
@@ -940,7 +937,7 @@ class LwdUcxChannel:
         """After the shared listener routed a connection here."""
         link = self._build_from_fd(fd, hdr)
         self._linkq.put(link)
-        logger.warning(
+        lwd_logger.warning(
             "[ucx-chan] %s accepted from %s port %d",
             self._name,
             peer,
@@ -993,11 +990,11 @@ class LwdUcxChannel:
                     self._broken = True
                     self._broken_event.set()
                     task[-1]._finish(error=exc)
-                    logger.error("[ucx-chan] %s broken: %r", self._name, exc)
+                    lwd_logger.error("[ucx-chan] %s broken: %r", self._name, exc)
             try:
                 self._progress_link()
             except Exception as exc:  # noqa: BLE001
-                logger.error(
+                lwd_logger.error(
                     "[ucx-chan] %s progress error (continuing): %r",
                     self._name,
                     exc,
@@ -1013,7 +1010,7 @@ class LwdUcxChannel:
             and self._expects_t0
             and now - self._expects_t0 > _EXPECTS_STUCK_S
         ):
-            logger.error(
+            lwd_logger.error(
                 "[ucx-chan] %s recv expects stuck %.1fs: tags=%d min_tag=%d early=%d",
                 self._name,
                 now - self._expects_t0,
@@ -1051,7 +1048,7 @@ class LwdUcxChannel:
                 tag, addr, rkey_len = _tgt_hdr_parse(hdr)
                 rkey = _hs_recv_exact(fd, rkey_len) if rkey_len else b""
                 link.add_peer_target(tag, addr, rkey)
-                lwd_file_logger.info(
+                lwd_logger.info(
                     "[ucx-chan][tgt] %s peer target tag=%d addr=%#x "
                     "(direct put enabled)",
                     self._name,
@@ -1062,7 +1059,7 @@ class LwdUcxChannel:
                 # fd closed by link.close() is the normal exit; anything
                 # else just degrades the sender to slot delivery
                 if not isinstance(exc, (ConnectionError, OSError)):
-                    logger.exception(
+                    lwd_logger.exception(
                         "[ucx-chan][tgt] %s target reader failed",
                         self._name,
                     )
@@ -1079,7 +1076,7 @@ class LwdUcxChannel:
 
     def _on_ep_error(self, status: int) -> None:
         self._ep_err = status
-        logger.error("[ucx-chan] %s ep error status=%d", self._name, status)
+        lwd_logger.error("[ucx-chan] %s ep error status=%d", self._name, status)
 
     def _dispatch(self, task: tuple) -> None:
         if task[0] == "send":
@@ -1136,7 +1133,7 @@ class LwdUcxChannel:
             self._ready.set()
             self._broken_event.clear()
             self._gen += 1
-            logger.warning(
+            lwd_logger.warning(
                 "[ucx-chan] %s up gen=%d peer_session=%016x%s max_msg=%dMiB "
                 "put=%s paths=%d lanes=%d eps=%d",
                 self._name,
@@ -1153,7 +1150,7 @@ class LwdUcxChannel:
                 try:
                     self._restart_cb()
                 except Exception as exc:  # noqa: BLE001
-                    logger.error(
+                    lwd_logger.error(
                         "[ucx-chan] %s on_peer_restart callback failed: %r",
                         self._name,
                         exc,
@@ -1166,7 +1163,7 @@ class LwdUcxChannel:
                     link.peer_session,
                 )
         except Exception as exc:  # noqa: BLE001
-            logger.error("[ucx-chan] %s adopt link failed: %r", self._name, exc)
+            lwd_logger.error("[ucx-chan] %s adopt link failed: %r", self._name, exc)
             self._fail_all_pending(RuntimeError(f"adopt link failed: {exc}"))
         finally:
             link.adopted.set()
@@ -1311,7 +1308,7 @@ class LwdUcxChannel:
         bookkeeping remains (no copy, no ACK, no slot)."""
         q = self._expects.get(tag)
         if not q:
-            logger.error(
+            lwd_logger.error(
                 "[ucx-chan] %s targeted doorbell tag=%d size=%d with no "
                 "pending recv (dropped: link restart or protocol error)",
                 self._name,
@@ -1427,7 +1424,7 @@ class LwdUcxChannel:
             return
         if self._early_count >= self._early_max:
             old_tag = next(t for t, dq in self._early.items() if dq)
-            logger.warning(
+            lwd_logger.warning(
                 "[ucx-chan] %s early store full (%d): drop tag=%d",
                 self._name,
                 self._early_max,
@@ -1472,7 +1469,7 @@ class LwdUcxChannel:
         self._slot_last.clear()
         self._slot_acked.clear()
         self._broken_event.set()
-        logger.error(
+        lwd_logger.error(
             "[ucx-chan] %s broken (%s): %r",
             self._name,
             "auto-reconnecting" if self._role == "connect" else "waiting for peer",
@@ -1483,7 +1480,7 @@ class LwdUcxChannel:
             try:
                 cb(error)
             except Exception:  # noqa: BLE001
-                logger.exception("[ucx-chan] %s on_broken cb error", self._name)
+                lwd_logger.exception("[ucx-chan] %s on_broken cb error", self._name)
 
 
 def _check_tag(tag: int) -> None:
@@ -1626,7 +1623,7 @@ class _Link:
     # AM receive: parse the 8-byte tag header, route by tag bits
     def _am_cb(self, arg, data, length, flags):  # noqa: ANN001
         if length < 8:
-            logger.error("[ucx-chan] AM too short (%d bytes), dropping", length)
+            lwd_logger.error("[ucx-chan] AM too short (%d bytes), dropping", length)
             return _UCS_OK
         buf = ctypes.string_at(data, length)
         (tag,) = struct.unpack_from("!Q", buf, 0)
@@ -1635,7 +1632,7 @@ class _Link:
         try:
             ch._on_am(tag, payload)
         except Exception:  # noqa: BLE001
-            logger.exception("[ucx-chan] AM dispatch error tag=%#x", tag)
+            lwd_logger.exception("[ucx-chan] AM dispatch error tag=%#x", tag)
         return _UCS_OK
 
     def _err_cb(self, arg, ep, status):  # noqa: ANN001
@@ -1829,7 +1826,7 @@ class LwdUcxListener:
             daemon=True,
         )
         self._thread.start()
-        logger.warning(
+        lwd_logger.warning(
             "[ucx-chan] unified listener %s:%d tokens=%d %s",
             self._host,
             self.port,
@@ -1847,7 +1844,7 @@ class LwdUcxListener:
             except OSError as exc:
                 if self._stopped:
                     break
-                logger.error(
+                lwd_logger.error(
                     "[ucx-chan] unified accept failed on %s:%d: %r",
                     self._host,
                     self.port,
@@ -1871,7 +1868,7 @@ class LwdUcxListener:
             with self._lock:
                 ch = self._routes.get(token)
             if ch is None:
-                logger.error(
+                lwd_logger.error(
                     "[ucx-chan] unknown token %#x from %s on %s:%d",
                     token,
                     peer,
@@ -1882,7 +1879,7 @@ class LwdUcxListener:
             owned = False
             ch._accept_fd(fd, hdr, peer)
         except Exception as exc:  # noqa: BLE001
-            logger.error(
+            lwd_logger.error(
                 "[ucx-chan] handshake with %s failed on %s:%d: %r",
                 peer,
                 self._host,
