@@ -40,6 +40,18 @@ if TYPE_CHECKING:
     )
 
 
+def _lwd_coord_port(command: LwdEdgeCommand) -> int | None:
+    key = command.key
+    assert key is not None
+    endpoint = command.descriptor.dp[key.dp_idx]
+    # Every cloud DP listens for prefix probes on its own coord_port; the
+    # cloud-level descriptor endpoint is only DP0's, so use it as the legacy
+    # fallback when a descriptor does not carry per-DP coordination ports.
+    if endpoint.coord_port is not None:
+        return endpoint.coord_port
+    return command.descriptor.coord_port if key.dp_idx == 0 else None
+
+
 def _lwd_make_connection(command: LwdEdgeCommand) -> LwdDPConnection:
     from vllm.config.lwd import LwdConnectionId, LwdDP, LwdDPConnection
 
@@ -51,7 +63,7 @@ def _lwd_make_connection(command: LwdEdgeCommand) -> LwdDPConnection:
         addr=endpoint.addr,
         ctrl_port=endpoint.ctrl_port,
         data_port=endpoint.data_port,
-        coord_port=command.descriptor.coord_port if key.dp_idx == 0 else None,
+        coord_port=_lwd_coord_port(command),
     )
     return LwdDPConnection(
         LwdConnectionId(key.edge_name, key.cloud_name, key.dp_idx), command.edge, cloud

@@ -834,7 +834,9 @@ def _dynamic_cloud(vllm_config: Any) -> tuple[Any | None, Any | None]:
         coord_port=coord_port,
         capability_digest=f"{topology.digest}:{fingerprint.hex()}",
         dp=tuple(
-            LwdDPEndpoint(dp.dp_idx, dp.addr, dp.ctrl_port, dp.data_port)
+            LwdDPEndpoint(
+                dp.dp_idx, dp.addr, dp.ctrl_port, dp.data_port, dp.coord_port
+            )
             for dp in cloud_dps
         ),
     )

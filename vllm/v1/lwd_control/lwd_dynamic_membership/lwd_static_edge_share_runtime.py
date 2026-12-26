@@ -67,7 +67,7 @@ class _LwdStaticPlanScanner:
         self._target = target
         self._cloud_name = lwd_static_cloud_name(cloud_instance.id)
         self._expected_dp = tuple(
-            LwdDPEndpoint(dp.dp_idx, dp.addr, dp.ctrl_port, dp.data_port)
+            LwdDPEndpoint(dp.dp_idx, dp.addr, dp.ctrl_port, dp.data_port, dp.coord_port)
             for dp in cloud_instance.dp
         )
         self._timeout_s = timeout_s

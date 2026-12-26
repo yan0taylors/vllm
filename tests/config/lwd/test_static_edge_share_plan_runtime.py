@@ -52,7 +52,9 @@ def _cloud_and_descriptor():
         coord_port=endpoint[1],
         capability_digest="capability-0",
         dp=tuple(
-            lwd_protocol.LwdDPEndpoint(dp.dp_idx, dp.addr, dp.ctrl_port, dp.data_port)
+            lwd_protocol.LwdDPEndpoint(
+                dp.dp_idx, dp.addr, dp.ctrl_port, dp.data_port, dp.coord_port
+            )
             for dp in cloud.dp
         ),
     )

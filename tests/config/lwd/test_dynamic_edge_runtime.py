@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import ast
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -89,6 +90,37 @@ def _command() -> Any:
     return lwd_edge_runtime.LwdEdgeCommand(
         "connect", desc, prepare(desc), desc.connection_keys("edge-a")[0]
     )
+
+
+def test_dynamic_connection_uses_each_dp_own_coordination_port() -> None:
+    desc = descriptor()
+    keys = desc.connection_keys("edge-a")
+    commands = [
+        lwd_edge_runtime.LwdEdgeCommand("connect", desc, prepare(desc), key)
+        for key in keys
+    ]
+
+    assert [lwd_edge_runtime._lwd_coord_port(c) for c in commands] == [
+        18000,
+        18010,
+    ]
+
+
+def test_dynamic_connection_falls_back_to_the_cloud_endpoint_for_dp0_only() -> None:
+    legacy = descriptor()
+    stripped = replace(
+        legacy,
+        dp=tuple(
+            replace(endpoint, coord_port=None) for endpoint in legacy.dp
+        ),
+    )
+    keys = stripped.connection_keys("edge-a")
+    commands = [
+        lwd_edge_runtime.LwdEdgeCommand("connect", stripped, prepare(stripped), key)
+        for key in keys
+    ]
+
+    assert [lwd_edge_runtime._lwd_coord_port(c) for c in commands] == [18000, None]
 
 
 def test_engine_adapter_requires_exactly_one_endpoint_worker() -> None:

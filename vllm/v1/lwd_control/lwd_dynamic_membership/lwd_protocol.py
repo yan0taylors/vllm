@@ -108,6 +108,9 @@ class LwdDPEndpoint:
     addr: str
     ctrl_port: int
     data_port: int
+    # This DP's own coordination listener; every cloud DP serves probes on its
+    # own coord_port, so the cloud-level descriptor endpoint only covers DP0.
+    coord_port: int | None = None
 
     def __post_init__(self) -> None:
         if type(self.dp_idx) is not int or self.dp_idx < 0:
@@ -115,9 +118,14 @@ class LwdDPEndpoint:
         _string(self.addr, "dp.addr")
         _port(self.ctrl_port)
         _port(self.data_port)
+        if self.coord_port is not None:
+            _port(self.coord_port)
 
     def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        raw = asdict(self)
+        if self.coord_port is None:
+            raw.pop("coord_port")
+        return raw
 
 
 @dataclass(frozen=True)

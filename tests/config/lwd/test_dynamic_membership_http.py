@@ -44,7 +44,10 @@ def test_dp0_descriptor_and_session_routes_enforce_readiness() -> None:
             assert (
                 described.headers["ETag"] == f'"{cloud.descriptor.descriptor_revision}"'
             )
-            assert "coord_port" not in described.json()["dp"][0]
+            assert [dp["coord_port"] for dp in described.json()["dp"]] == [
+                18000,
+                18010,
+            ]
 
             body = prepare(cloud.descriptor).to_dict()
             accepted = await client.post("/v1/lwd/connections/prepare", json=body)
